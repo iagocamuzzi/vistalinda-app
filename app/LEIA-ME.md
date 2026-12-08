@@ -40,5 +40,19 @@ Abra no Bloco de Notas e troque tudo o que estiver marcado com **`>>> CONFIRME <
 - Link com o número já preenchido: `https://SEU-ENDERECO/?pedido=91418`
 - QR Code no comprovante, link no SMS que o sistema já envia, item no menu da Nuvemshop.
 
-## Próxima etapa (ainda não incluída)
-**Notificações "Seu óculos está pronto!":** precisa de um lugar para guardar quem aceitou receber e de uma verificação automática na hospedagem (agendador de tarefas / cron).
+## Notificações ("Seu óculos está pronto!")
+1. O cliente consulta o pedido e toca em **"🔔 Me avise quando o óculos ficar pronto"**. O celular pede permissão e, se ele permitir, chega na hora um aviso de confirmação.
+2. A cada 10 minutos, o **Crontab da Locaweb** chama o `verificar.php`. Ele olha no banco se esses pedidos mudaram de status e, quando for o caso, envia o aviso.
+3. Ao tocar no aviso, o app abre direto no pedido (se ele estiver salvo naquele celular).
+
+- No **iPhone**, só funciona com o app **instalado** na tela inicial (iOS 16.4 ou mais novo).
+- Quais etapas geram aviso, e com que texto: `avisos` no `config.php`. O padrão é só "pronto" (status 5).
+- Os cadastros ficam em `app/dados/`, numa pasta criada sozinha e protegida. Não apague essa pasta: ela guarda as chaves das notificações. Se as chaves forem apagadas, os avisos já ativados param de funcionar.
+- Depois que o pedido é **entregue**, ou depois de 180 dias, o cadastro é apagado sozinho.
+- O envio é gratuito (serviços de notificação do Google e da Apple).
+
+**Tarefa no Crontab da Locaweb** (a cada 10 minutos):
+```
+curl -s "https://oticavistalinda.com.br/app/verificar.php?chave=SUA_CHAVE_CRON" > /dev/null
+```
+`SUA_CHAVE_CRON` = o valor de `chave_cron` no `config.php`. Abrindo esse mesmo endereço no navegador, aparece um resumo (avisos enviados, celulares aguardando).

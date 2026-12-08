@@ -40,6 +40,25 @@ return [
     'max_tentativas_erradas' => 8,
     'janela_minutos'         => 15,
 
+    // -----------------------------------------------------------------
+    //  NOTIFICAÇÕES NO CELULAR DO CLIENTE
+    //  Status (código da tblStatus) => texto do aviso.
+    //  {pedido} = número do pedido · {loja} = nome da loja · {nome} = primeiro nome do cliente
+    //  Para avisar também em outras etapas, tire as // do começo da linha.
+    //  Para desligar os avisos, deixe a lista vazia:  'avisos' => [],
+    // -----------------------------------------------------------------
+    'avisos' => [
+        // 2 => 'As lentes do seu pedido nº {pedido} já estão sendo fabricadas no laboratório.',
+        // 3 => 'Seu pedido nº {pedido} está na montagem. Falta pouco!',
+        5 => 'Seu óculos está pronto! O pedido nº {pedido} já pode ser retirado na loja {loja}.',
+    ],
+    // Endereço do site (vai junto nos avisos para identificar quem envia)
+    'contato_push' => 'https://oticavistalinda.com.br',
+    // Senha para rodar a verificação pela web (verificar.php?chave=...). Invente uma senha longa.
+    'chave_cron' => 'TROQUE-POR-UMA-SENHA-LONGA',   // >>> CONFIRME <<<
+    // Pasta onde ficam as inscrições e as chaves dos avisos (criada sozinha)
+    'pasta_dados' => __DIR__ . '/dados',
+
     // Uso interno para testes. Deixe como está.
     'dsn_teste' => null,
 ];

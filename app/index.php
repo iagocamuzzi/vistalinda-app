@@ -26,70 +26,7 @@ $ETAPAS = [
     ['Entregue',             'Pedido entregue. Obrigado pela preferência!'],
 ];
 
-// ---------------------------------------------------------------- funções
-function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
-function soDigitos($s) { return preg_replace('/\D+/', '', (string)$s); }
-
-function dataValida($v) { return $v && strpos((string)$v, '0000-00-00') !== 0 && strtotime($v); }
-function dataBR($v) { return dataValida($v) ? date('d/m/Y', strtotime($v)) : ''; }
-
-// soma meses sem "pular" de mês (31/01 + 1 mês = 28/02 ou 29/02)
-function somarMeses($data, $meses) {
-    $t = strtotime($data);
-    $a = (int)date('Y', $t); $m = (int)date('n', $t) + (int)$meses; $d = (int)date('j', $t);
-    $a += intdiv($m - 1, 12); $m = ($m - 1) % 12 + 1;
-    $d = min($d, cal_dias($m, $a));
-    return sprintf('%04d-%02d-%02d', $a, $m, $d);
-}
-function cal_dias($m, $a) { return (int)date('t', mktime(0, 0, 0, $m, 1, $a)); }
-
-function primeiroNome($nome) {
-    $partes = preg_split('/\s+/', trim((string)$nome));
-    $p = $partes[0] ?? '';
-    if (function_exists('mb_convert_case')) return mb_convert_case($p, MB_CASE_TITLE, 'UTF-8');
-    return ucfirst(strtolower($p));
-}
-function linkWhats($numero, $texto = '') {
-    $d = soDigitos($numero);
-    if ($d === '') return '';
-    if (strlen($d) <= 11) $d = '55' . $d;
-    return 'https://wa.me/' . $d . ($texto !== '' ? '?text=' . rawurlencode($texto) : '');
-}
-function enderecoLoja($l) {
-    return trim(implode(', ', array_filter([
-        trim(($l['endlog'] ?? '') . ' ' . ($l['endnum'] ?? '')), $l['endbai'] ?? '', $l['endcid'] ?? '',
-    ])));
-}
-
-// limite de tentativas erradas por IP
-function arquivoLimite() {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
-    return rtrim(sys_get_temp_dir(), '/\\') . '/vlapp_' . md5($ip . 'vl') . '.json';
-}
-function errosRecentes($janelaSeg) {
-    $f = arquivoLimite();
-    $lista = is_file($f) ? json_decode((string)@file_get_contents($f), true) : [];
-    if (!is_array($lista)) $lista = [];
-    $agora = time();
-    return array_values(array_filter($lista, function ($t) use ($agora, $janelaSeg) { return $t > $agora - $janelaSeg; }));
-}
-function registrarErro($janelaSeg) {
-    $lista = errosRecentes($janelaSeg);
-    $lista[] = time();
-    @file_put_contents(arquivoLimite(), json_encode($lista), LOCK_EX);
-}
-
-$pdoCache = null;
-function conectar($cfg) {
-    global $pdoCache;
-    if ($pdoCache) return $pdoCache;
-    $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_TIMEOUT => 8];
-    if (!empty($cfg['dsn_teste'])) return $pdoCache = new PDO($cfg['dsn_teste'], null, null, $opts);
-    $b = $cfg['banco'];
-    $pdo = new PDO("mysql:host={$b['servidor']};dbname={$b['nome']};charset=utf8", $b['usuario'], $b['senha'], $opts);
-    $pdo->exec("SET time_zone = '-03:00'");
-    return $pdoCache = $pdo;
-}
+require __DIR__ . '/nucleo.php';
 
 // lista de lojas (guardada por 1 hora para não consultar o banco a cada visita)
 function lojas($cfg) {
@@ -113,44 +50,15 @@ function lojas($cfg) {
 $erro = '';
 $pedido = null;
 $numDigitado = soDigitos($_POST['pedido'] ?? ($_GET['pedido'] ?? ''));
-$janelaSeg = (int)$cfg['janela_minutos'] * 60;
-
+$fimDigitado = soDigitos($_POST['celular'] ?? '');
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fim = soDigitos($_POST['celular'] ?? '');
-    if (count(errosRecentes($janelaSeg)) >= (int)$cfg['max_tentativas_erradas']) {
-        $erro = 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
-    } elseif ($numDigitado === '' || strlen($numDigitado) > 10 || strlen($fim) !== 4) {
-        $erro = 'Digite o número do pedido e os 4 últimos dígitos do celular.';
-    } else {
-        try {
-            $st = conectar($cfg)->prepare(
-                'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel,
-                        l.nloja, l.endlog, l.endnum, l.endbai, l.endcid, l.telefone, l.whatsapp
-                   FROM tblPedidos p
-                   LEFT JOIN tblLojas l ON l.idloja = p.loja
-                  WHERE p.co = ?'
-            );
-            $st->execute([(int)$numDigitado]);
-            $linha = $st->fetch();
-            $confere = false;
-            if ($linha) {
-                foreach ([$linha['cel'], $linha['tel']] as $fone) {
-                    $d = soDigitos($fone);
-                    if (strlen($d) >= 4 && substr($d, -4) === $fim) { $confere = true; break; }
-                }
-            }
-            if ($confere) {
-                $pedido = $linha;
-            } else {
-                registrarErro($janelaSeg);
-                sleep(1);
-                $erro = 'Não encontramos um pedido com esses dados. Confira o número do pedido e os 4 últimos dígitos do celular cadastrado.';
-            }
-        } catch (Throwable $e) {
-            error_log('[app-vl] ' . $e->getMessage());
-            $erro = 'Não foi possível consultar agora. Tente novamente em alguns minutos.';
-        }
-    }
+    list($pedido, $erro) = consultarPedido($cfg, $numDigitado, $fimDigitado);
+}
+
+// notificações: chave pública do app (gerada sozinha na primeira vez)
+$chavePush = '';
+if (!empty($cfg['avisos'])) {
+    try { $chavePush = chavesVapid($cfg)['publica']; } catch (Throwable $e) { error_log('[app-vl push] ' . $e->getMessage()); }
 }
 
 $listaLojas = lojas($cfg);
@@ -265,6 +173,10 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   .nota { margin-top: 12px; font-size: 15px; color: var(--suave); }
   .nota b { color: var(--texto); }
 
+  .avisos { margin-top: 6px; }
+  .avisos .nota:empty { display: none; }
+  .avisos .ok { color: #14532d; background: var(--ok-clara); border-radius: 10px; padding: 12px 14px; }
+
   /* garantia */
   .prazo { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linha); }
   .prazo:last-of-type { border-bottom: 0; }
@@ -346,6 +258,14 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
         <?php if ($pronto && $endereco): ?>
           <p class="nota">Retire na loja <b><?= h($pedido['nloja']) ?></b>: <?= h($endereco) ?>.
           <?php if (!empty($pedido['telefone'])): ?><br>Telefone: <b><?= h($pedido['telefone']) ?></b><?php endif; ?></p>
+        <?php endif; ?>
+        <?php if ($chavePush && $pos < 3):
+            $soPronto = array_keys($cfg['avisos']) === [5];
+            $textoBotao = $soPronto ? '🔔 Me avise quando o óculos ficar pronto' : '🔔 Receber avisos deste pedido'; ?>
+          <div class="avisos" id="avisos" data-pedido="<?= h($pedido['co']) ?>" data-fim="<?= h($fimDigitado) ?>" data-chave="<?= h($chavePush) ?>">
+            <button class="botao" type="button" id="btn-avisar"><?= h($textoBotao) ?></button>
+            <p class="nota" id="avisos-msg"></p>
+          </div>
         <?php endif; ?>
         <?php if ($whats): ?><a class="botao verde" href="<?= h($whats) ?>" target="_blank" rel="noopener">Falar com a loja no WhatsApp</a><?php endif; ?>
         <a class="botao claro" href="./#garantia">Ver a garantia deste pedido</a>
@@ -546,6 +466,11 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
         gravar(null); document.getElementById('salvo').style.display = 'none';
       };
     }
+    // aberto pela notificação: consulta sozinho se o pedido estiver salvo neste celular
+    var q = new URLSearchParams(location.search);
+    if (q.get('abrir') === '1' && salvo && salvo.pedido === q.get('pedido') && salvo.fim) {
+      form.pedido.value = salvo.pedido; form.celular.value = salvo.fim; form.submit();
+    }
     form.addEventListener('submit', function () {
       if (document.getElementById('lembrar').checked) gravar({ pedido: form.pedido.value.replace(/\D/g, ''), fim: form.celular.value.replace(/\D/g, '') });
     });
@@ -565,6 +490,52 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
   var dica = document.getElementById('dica-ios');
   if (dica && iphone && !instalado) dica.style.display = 'block';
+
+  // ---------- avisos (notificações) do pedido
+  var av = document.getElementById('avisos');
+  if (av) {
+    var btn = document.getElementById('btn-avisar'), msg = document.getElementById('avisos-msg');
+    var marca = 'vl-aviso-' + av.dataset.pedido;
+    var ativo = function (t) { btn.style.display = 'none'; msg.className = 'nota ok'; msg.textContent = t; };
+    var temSuporte = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    var jaAtivo = false; try { jaAtivo = localStorage.getItem(marca) === '1'; } catch (e) {}
+    if (jaAtivo && temSuporte && Notification.permission === 'granted') {
+      ativo('🔔 Avisos ativados neste celular para este pedido.');
+    } else if (!temSuporte) {
+      btn.style.display = 'none';
+      msg.innerHTML = iphone && !instalado
+        ? 'Para receber avisos no iPhone, instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Depois abra o app pelo ícone e consulte o pedido de novo.'
+        : 'Este navegador não permite notificações. Abra pelo Chrome (Android) ou instale o app.';
+    }
+    var paraBytes = function (b64) {
+      var s = atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+      var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a;
+    };
+    var erroVL = function (m) { var x = new Error(m); x.vl = true; return x; };
+    btn.addEventListener('click', function () {
+      btn.disabled = true; msg.className = 'nota'; msg.textContent = 'Ativando…';
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') throw erroVL('As notificações não foram permitidas. Para ativar, libere as notificações deste site nas configurações do celular.');
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (sub) {
+          return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: paraBytes(av.dataset.chave) });
+        });
+      }).then(function (sub) {
+        return fetch('inscrever.php', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pedido: av.dataset.pedido, fim: av.dataset.fim, inscricao: sub.toJSON() }) });
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) throw erroVL(j.erro || 'Não foi possível ativar os avisos agora.');
+        try { localStorage.setItem(marca, '1'); } catch (e) {}
+        ativo('🔔 Pronto! Você vai receber um aviso neste celular' + (j.soPronto ? ' quando o óculos ficar pronto.' : ' a cada etapa do pedido.'));
+      }).catch(function (e) {
+        btn.disabled = false; msg.className = 'nota';
+        msg.textContent = (e && e.vl) ? e.message
+          : (e && e.name === 'NotAllowedError') ? 'As notificações estão bloqueadas neste navegador. Libere nas configurações do celular e tente de novo.'
+          : 'Não foi possível ativar os avisos neste celular agora. Tente de novo mais tarde.';
+      });
+    });
+  }
 
   // ---------- funcionamento como app (service worker)
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
