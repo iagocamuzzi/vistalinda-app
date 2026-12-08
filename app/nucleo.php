@@ -255,10 +255,16 @@ function enviarPush($cfg, $insc, $msg) {
     return preg_match('/\s(\d{3})\s/', $linha, $m) ? (int)$m[1] : 0;
 }
 
-// Monta o texto do aviso de um status (config 'avisos'); null = não avisar neste status
+// Monta o aviso de um status (config 'avisos'): devolve [título, texto], ou null = não avisar neste status.
+// Cada item pode ser ['título', 'texto'] ou só 'texto' (aí o título é o nome da ótica).
 function textoAviso($cfg, $status, $pedido, $loja, $cliente) {
     $modelo = $cfg['avisos'][(int)$status] ?? null;
     if (!$modelo) return null;
-    if (trim((string)$loja) === '') $modelo = str_replace(' na loja {loja}', '', $modelo);
-    return strtr($modelo, ['{pedido}' => $pedido, '{loja}' => trim((string)$loja), '{nome}' => primeiroNome($cliente)]);
+    list($titulo, $texto) = is_array($modelo) ? [$modelo[0] ?? $cfg['nome_otica'], $modelo[1] ?? ''] : [$cfg['nome_otica'], $modelo];
+    $trocas = ['{pedido}' => $pedido, '{loja}' => trim((string)$loja), '{nome}' => primeiroNome($cliente)];
+    $ajusta = function ($t) use ($loja, $trocas) {
+        if (trim((string)$loja) === '') $t = str_replace(' na loja {loja}', '', $t);
+        return strtr($t, $trocas);
+    };
+    return [$ajusta($titulo), $ajusta($texto)];
 }

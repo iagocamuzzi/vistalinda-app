@@ -46,13 +46,13 @@ try {
             if (!$p || $i['criado'] < $limite) { $removidos++; continue; }
             $status = (int)$p['status'];
             if ($status !== (int)$i['status']) {
-                $texto = textoAviso($cfg, $status, $p['co'], $p['nloja'], $p['cliente']);
-                if ($texto) {
+                $aviso = textoAviso($cfg, $status, $p['co'], $p['nloja'], $p['cliente']);
+                if ($aviso) {
                     $cod = 0;
                     try {
                         $cod = enviarPush($cfg, $i, [
-                            'title' => $cfg['nome_otica'],
-                            'body'  => $texto,
+                            'title' => $aviso[0],
+                            'body'  => $aviso[1],
                             'url'   => './?pedido=' . $p['co'] . '&abrir=1',
                             'tag'   => 'pedido-' . $p['co'],
                         ]);

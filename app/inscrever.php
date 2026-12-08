@@ -57,8 +57,8 @@ try {
 $teste = 0;
 if ($novo) try {
     $teste = enviarPush($cfg, ['endpoint' => $endpoint, 'p256dh' => $p256dh, 'auth' => $auth], [
-        'title' => $cfg['nome_otica'],
-        'body'  => 'Avisos ativados! Vamos te avisar aqui sobre o pedido nº ' . $co . '.',
+        'title' => 'Avisos ativados ✓',
+        'body'  => 'Você vai receber aqui o andamento do seu pedido nº ' . $co . '.',
         'url'   => './?pedido=' . $co . '&abrir=1',
         'tag'   => 'pedido-' . $co,
     ]);
