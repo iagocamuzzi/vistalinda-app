@@ -1,7 +1,7 @@
 // Service worker do app Vista Linda.
 // Guarda os ícones e uma página "sem internet"; os dados do pedido sempre vêm da internet.
 // Também recebe e mostra as notificações do pedido.
-const VERSAO = 'vl-app-v2';
+const VERSAO = 'vl-app-v3';   // mude a versão quando trocar os ícones
 const ARQUIVOS = ['offline.html', 'icones/icone-192.png', 'icones/icone-512.png'];
 
 self.addEventListener('install', (e) => {

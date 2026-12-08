@@ -81,7 +81,7 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#ad1818">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="<?= h($cfg['nome_curto']) ?>">
@@ -93,7 +93,7 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 <style>
   :root {
     --fundo: #f4f6fb; --cartao: #fff; --texto: #1e293b; --suave: #64748b; --linha: #e2e8f0;
-    --cor: #4f46e5; --cor-escura: #3730a3; --cor-clara: #eef2ff; --ok: #16a34a; --ok-clara: #dcfce7;
+    --cor: #ad1818; --cor-escura: #8a1212; --cor-clara: #fdeeee; --ok: #16a34a; --ok-clara: #dcfce7;
     --erro: #b91c1c; --erro-clara: #fee2e2;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
