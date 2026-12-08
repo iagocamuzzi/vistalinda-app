@@ -203,6 +203,22 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   .loja .acoes { display: flex; gap: 8px; margin-top: 12px; }
   .loja .acoes a { flex: 1; margin-top: 0; padding: 11px; font-size: 15px; }
 
+  /* convite para instalar o app */
+  .convite-fundo { position: fixed; inset: 0; z-index: 50; background: rgba(15,23,42,0.55); display: flex; align-items: flex-end; justify-content: center; }
+  .convite-fundo[hidden], .convite [hidden] { display: none; }
+  .convite {
+    background: #fff; width: 100%; max-width: 520px; border-radius: 22px 22px 0 0; text-align: center;
+    padding: 24px 22px calc(18px + env(safe-area-inset-bottom)); animation: subir 0.25s ease-out;
+  }
+  @keyframes subir { from { transform: translateY(40px); opacity: 0; } }
+  .convite-icone { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 4px 14px rgba(15,23,42,0.18); }
+  .convite h2 { font-size: 20px; margin: 14px 0 6px; }
+  .convite .explica { margin-bottom: 6px; }
+  .passos { text-align: left; margin: 14px 0 6px 22px; font-size: 15.5px; }
+  .passos li { margin-bottom: 10px; }
+  .passos svg { width: 22px; height: 22px; vertical-align: -5px; color: #2563eb; margin: 0 2px; }
+  .convite .botao { margin-top: 12px; }
+
   /* barra de abas */
   nav.abas {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #fff; border-top: 1px solid var(--linha);
@@ -420,6 +436,32 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
     <p class="rodape"><?= h($nome) ?></p>
   </main>
 
+  <div class="convite-fundo" id="convite" hidden>
+    <div class="convite" role="dialog" aria-modal="true" aria-labelledby="convite-titulo">
+      <img class="convite-icone" src="icones/icone-192.png" alt="">
+      <h2 id="convite-titulo">Instale o app da <?= h($nome) ?></h2>
+      <p class="explica">Acompanhe seu pedido, receba um aviso quando o óculos ficar pronto e veja sua garantia, direto da tela inicial do celular.</p>
+      <div id="convite-android" hidden>
+        <button class="botao" type="button" id="convite-instalar">Instalar app</button>
+      </div>
+      <ol class="passos" id="convite-manual" hidden>
+        <li>Toque nos <b>três pontinhos ⋮</b>, no canto de cima do navegador.</li>
+        <li>Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</li>
+        <li>Confirme em <b>Instalar</b> ou <b>Adicionar</b>.</li>
+      </ol>
+      <ol class="passos" id="convite-ios" hidden>
+        <li>Toque em <b>Compartilhar</b>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>
+          na barra do navegador.</li>
+        <li>Role a lista e toque em <b>Adicionar à Tela de Início</b>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>.</li>
+        <li>Toque em <b>Adicionar</b>, no canto de cima.</li>
+      </ol>
+      <p class="explica" id="convite-externo" hidden>Para instalar, abra este link no navegador do celular: toque nos <b>três pontinhos</b> e escolha <b>Abrir no navegador</b> (ou <b>Abrir no Safari</b>, no iPhone).</p>
+      <button class="botao claro" type="button" id="convite-fechar">Agora não</button>
+    </div>
+  </div>
+
   <nav class="abas" aria-label="Seções">
     <a href="./#pedido" data-aba="pedido"><?= icone($ICONES['pedido']) ?>Meu pedido</a>
     <a href="./#garantia" data-aba="garantia"><?= icone($ICONES['garantia']) ?>Garantia</a>
@@ -479,17 +521,66 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   }
 
   // ---------- instalar o app
+  var ua = navigator.userAgent;
   var instalado = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  var iphone = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var android = /android/i.test(ua);
+  var appInterno = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Line\/|; wv\)/i.test(ua);   // navegador dentro de outro app
   var botao = document.getElementById('instalar'), pedidoInstalar = null;
+  var convite = document.getElementById('convite');
+  var CHAVE_CONVITE = 'vl-convite-dispensado';
+
+  function mostrarConvite(modo) {
+    ['android', 'manual', 'ios', 'externo'].forEach(function (m) { document.getElementById('convite-' + m).hidden = (m !== modo); });
+    convite.hidden = false;
+  }
+  function fecharConvite(lembrar) {
+    convite.hidden = true;
+    if (lembrar) { try { localStorage.setItem(CHAVE_CONVITE, String(Date.now())); } catch (e) {} }
+  }
+  function modoDoConvite() {
+    if (appInterno) return 'externo';
+    if (iphone) return 'ios';
+    if (pedidoInstalar) return 'android';
+    if (android) return 'manual';
+    return null;   // computador sem opção de instalar: não mostra
+  }
+
   window.addEventListener('beforeinstallprompt', function (e) {   // Android / Chrome
     e.preventDefault(); pedidoInstalar = e; botao.style.display = 'inline-block';
+    if (!convite.hidden && !document.getElementById('convite-manual').hidden) mostrarConvite('android');
   });
-  botao.addEventListener('click', function () {
-    if (!pedidoInstalar) return;
+  window.addEventListener('appinstalled', function () {
+    fecharConvite(false); botao.style.display = 'none'; pedidoInstalar = null;
+  });
+  function instalarAgora() {
+    if (!pedidoInstalar) { var m = modoDoConvite(); if (m) mostrarConvite(m); return; }
     pedidoInstalar.prompt();
-    pedidoInstalar.userChoice.then(function () { botao.style.display = 'none'; pedidoInstalar = null; });
-  });
-  var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    pedidoInstalar.userChoice.then(function (r) {
+      pedidoInstalar = null; botao.style.display = 'none';
+      fecharConvite(r && r.outcome !== 'accepted');
+    });
+  }
+  botao.addEventListener('click', instalarAgora);
+  document.getElementById('convite-instalar').addEventListener('click', instalarAgora);
+  document.getElementById('convite-fechar').addEventListener('click', function () { fecharConvite(true); });
+  convite.addEventListener('click', function (e) { if (e.target === convite) fecharConvite(true); });
+  if (!instalado && (iphone || appInterno)) botao.style.display = 'inline-block';   // no iPhone o botão abre o passo a passo
+
+  // Convite na primeira visita (e de novo só depois de 15 dias, se a pessoa tocar em "Agora não")
+  var dispensado = 0; try { dispensado = Number(localStorage.getItem(CHAVE_CONVITE) || 0); } catch (e) {}
+  var veioDoAviso = new URLSearchParams(location.search).get('abrir') === '1';
+  if (!instalado && !veioDoAviso && Date.now() - dispensado > 15 * 864e5) {
+    var tentativas = 0;
+    var tentar = function () {
+      // no Android, espera um pouco pelo botão de instalação do próprio Chrome
+      if (android && !iphone && !appInterno && !pedidoInstalar && ++tentativas < 4) { setTimeout(tentar, 1000); return; }
+      var m = modoDoConvite();
+      if (m) mostrarConvite(m);
+    };
+    setTimeout(tentar, 1500);
+  }
+
   var dica = document.getElementById('dica-ios');
   if (dica && iphone && !instalado) dica.style.display = 'block';
 
