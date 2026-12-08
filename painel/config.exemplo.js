@@ -110,4 +110,14 @@ module.exports = {
     { id: 'PRONTO',           titulo: 'Pronto · na loja',            cor: '#22c55e', atencao: 7, critico: 15 },
   ],
 
+
+  // ------------------------------------------------------------------
+  //  AVISOS DO APP DO CLIENTE
+  //  O painel chama esta página a cada X minutos para enviar as notificações.
+  //  Para desligar, apague este bloco ou deixe url: ''.
+  // ------------------------------------------------------------------
+  avisosApp: {
+    url: '',   // ex.: 'https://oticavistalinda.com.br/app/verificar.php?chave=SUA_CHAVE'
+    intervaloMinutos: 10,
+  },
 };

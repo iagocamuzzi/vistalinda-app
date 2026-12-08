@@ -143,6 +143,36 @@ const servidor = http.createServer((req, res) => {
   });
 });
 
+// ---------------- avisos do app do cliente
+// A hospedagem não permite agendar de 10 em 10 minutos; então o painel, que fica
+// ligado o dia todo, chama a verificação dos avisos (verificar.php) de tempos em tempos.
+function chamarVerificacaoAvisos() {
+  const cfg = config.avisosApp;
+  const hora = new Date().toLocaleTimeString('pt-BR');
+  const mostrar = (cod, txt) => {
+    // só escreve na janela quando enviou algum aviso ou deu problema
+    if (cod !== 200 || /enviados: [1-9]|falhas: [1-9]|ERRO/.test(txt)) console.log(`[${hora}] Avisos do app (${cod}): ${txt.trim()}`);
+  };
+  const falha = (e) => console.error(`[${hora}] Avisos do app: não consegui chamar a verificação (${e.message})`);
+  if (typeof fetch === 'function') {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 60000);
+    fetch(cfg.url, { signal: ctrl.signal })
+      .then((r) => r.text().then((txt) => mostrar(r.status, txt)))
+      .catch(falha)
+      .finally(() => clearTimeout(t));
+  } else {
+    const mod = cfg.url.startsWith('https') ? require('https') : require('http');
+    mod.get(cfg.url, { timeout: 60000 }, (r) => {
+      let txt = ''; r.on('data', (c) => (txt += c)); r.on('end', () => mostrar(r.statusCode, txt));
+    }).on('error', falha);
+  }
+}
+if (config.avisosApp && config.avisosApp.url) {
+  setTimeout(chamarVerificacaoAvisos, 15000);
+  setInterval(chamarVerificacaoAvisos, Math.max(5, config.avisosApp.intervaloMinutos || 10) * 60000);
+}
+
 atualizar().then(() => {
   setInterval(atualizar, Math.max(5, config.intervaloConsultaSegundos) * 1000);
   servidor.listen(config.porta, '0.0.0.0', () => {
@@ -150,6 +180,7 @@ atualizar().then(() => {
     console.log(` Painel da Ótica rodando ${config.modoDemo ? '(MODO DEMONSTRAÇÃO)' : ''}`);
     console.log(` Neste computador:  http://localhost:${config.porta}`);
     console.log(` Em outro (monitor): http://IP-DESTE-PC:${config.porta}`);
+    if (config.avisosApp && config.avisosApp.url) console.log(` Avisos do app: verificação a cada ${config.avisosApp.intervaloMinutos || 10} min`);
     console.log('==============================================');
   });
 });

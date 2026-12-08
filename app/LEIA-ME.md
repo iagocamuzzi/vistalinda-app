@@ -42,7 +42,7 @@ Abra no Bloco de Notas e troque tudo o que estiver marcado com **`>>> CONFIRME <
 
 ## Notificações ("Seu óculos está pronto!")
 1. Na primeira consulta, ao tocar em **Consultar**, o celular pergunta se o app pode enviar notificações. Se o cliente permitir, os avisos daquele pedido já ficam ligados e chega na hora um aviso de confirmação. Nas próximas consultas, não aparece mais nenhuma pergunta: todo pedido consultado já fica com os avisos ligados.
-2. A cada 10 minutos, o **Crontab da Locaweb** chama o `verificar.php`. Ele olha no banco se esses pedidos mudaram de status e, quando for o caso, envia o aviso.
+2. A cada 10 minutos, o **painel da TV** (computador da loja) chama o `verificar.php`. Ele olha no banco se esses pedidos mudaram de status e, quando for o caso, envia o aviso. A Locaweb não permite agendar de 10 em 10 minutos: o Crontab só roda das 2h às 3h, e o agendador HTTP só aceita frequência diária.
 3. Ao tocar no aviso, o app abre direto no pedido (se ele estiver salvo naquele celular).
 
 - No **iPhone**, só funciona com o app **instalado** na tela inicial (iOS 16.4 ou mais novo).
@@ -52,8 +52,11 @@ Abra no Bloco de Notas e troque tudo o que estiver marcado com **`>>> CONFIRME <
 - Depois que o pedido é **entregue**, ou depois de 180 dias, o cadastro é apagado sozinho.
 - O envio é gratuito (serviços de notificação do Google e da Apple).
 
-**Tarefa no Crontab da Locaweb** (a cada 10 minutos):
+**Configuração no painel da TV** (`config.js` do computador da loja):
+```js
+  avisosApp: {
+    url: 'https://oticavistalinda.com.br/app/verificar.php?chave=SUA_CHAVE_CRON',
+    intervaloMinutos: 10,
+  },
 ```
-curl -s "https://oticavistalinda.com.br/app/verificar.php?chave=SUA_CHAVE_CRON" > /dev/null
-```
-`SUA_CHAVE_CRON` = o valor de `chave_cron` no `config.php`. Abrindo esse mesmo endereço no navegador, aparece um resumo (avisos enviados, celulares aguardando).
+`SUA_CHAVE_CRON` = o valor de `chave_cron` no `config.php` do app. Abrindo esse endereço no navegador, aparece um resumo (avisos enviados, celulares aguardando). Os avisos só saem enquanto o computador do painel estiver ligado; o que mudar com ele desligado é enviado assim que ele ligar.
