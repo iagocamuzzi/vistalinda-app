@@ -1,0 +1,45 @@
+<?php
+// =====================================================================
+//  CONFIGURAÇÃO DO APP VISTA LINDA
+//  Edite só os valores entre aspas ou os números.
+//  Itens marcados com  >>> CONFIRME <<<  são exemplos: troque antes de publicar.
+// =====================================================================
+
+return [
+    'nome_otica'  => 'Vista Linda',
+    'nome_curto'  => 'Vista Linda',          // nome embaixo do ícone no celular (até 12 letras)
+
+    // Endereço da loja virtual (Nuvemshop) para a aba Novidades
+    'url_loja_virtual' => 'https://www.vistalinda.com.br',   // >>> CONFIRME <<<
+
+    // Garantia, em meses, contada a partir da data da compra
+    'garantia_armacao_meses' => 12,   // >>> CONFIRME <<<
+    'garantia_lentes_meses'  => 12,   // >>> CONFIRME <<<
+    // Texto com as regras da garantia (aparece na aba Garantia)
+    'garantia_regras' => [            // >>> CONFIRME <<<
+        'Cobre defeitos de fabricação da armação e das lentes.',
+        'Não cobre quebra por queda, pancada, uso inadequado ou riscos por limpeza com produtos impróprios.',
+        'Para usar a garantia, leve o óculos e o comprovante da compra a qualquer uma das nossas lojas.',
+    ],
+
+    // Horário de funcionamento por loja: código da loja (tblLojas.idloja) => texto
+    'horarios' => [                   // >>> CONFIRME <<<
+        // 1 => 'Seg a Sex 8h às 18h · Sáb 8h às 12h',
+    ],
+    'horario_padrao' => '',           // usado nas lojas sem horário acima (vazio = não mostra)
+
+    // Dados do banco OFICIAL (o mesmo que o sistema usa). Recomendado: usuário SOMENTE LEITURA.
+    'banco' => [
+        'servidor' => 'ENDERECO-DO-BANCO.mysql.dbaas.com.br',
+        'nome'     => 'NOME-DO-BANCO',
+        'usuario'  => 'USUARIO',
+        'senha'    => 'SENHA',
+    ],
+
+    // Proteção contra tentativas repetidas na consulta de pedido
+    'max_tentativas_erradas' => 8,
+    'janela_minutos'         => 15,
+
+    // Uso interno para testes. Deixe como está.
+    'dsn_teste' => null,
+];

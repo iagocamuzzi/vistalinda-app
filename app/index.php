@@ -1,0 +1,574 @@
+<?php
+// =====================================================================
+//  APP VISTA LINDA (PWA)
+//  Abas: Meu pedido · Garantia · Cuidados · Lojas · Novidades
+//  Só lê o banco de dados; não altera nada.
+// =====================================================================
+
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+header('Content-Type: text/html; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex, nofollow');
+header('Referrer-Policy: no-referrer');
+header('X-Frame-Options: DENY');
+
+$cfg = require __DIR__ . '/config.php';
+
+// ---------------------------------------------------------------- etapas do pedido
+// Códigos da tabela tblStatus -> posição na linha do tempo
+$MAPA_STATUS = [1 => 0, 2 => 1, 4 => 1, 3 => 2, 5 => 3, 6 => 4];
+$ETAPAS = [
+    ['Pedido realizado',     'Recebemos o seu pedido.'],
+    ['Lentes em produção',   'Suas lentes estão sendo fabricadas no laboratório.'],
+    ['Montagem',             'Estamos montando as lentes na sua armação.'],
+    ['Pronto para retirada', 'Seu óculos está pronto! Já pode retirar na loja.'],
+    ['Entregue',             'Pedido entregue. Obrigado pela preferência!'],
+];
+
+// ---------------------------------------------------------------- funções
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+function soDigitos($s) { return preg_replace('/\D+/', '', (string)$s); }
+
+function dataValida($v) { return $v && strpos((string)$v, '0000-00-00') !== 0 && strtotime($v); }
+function dataBR($v) { return dataValida($v) ? date('d/m/Y', strtotime($v)) : ''; }
+
+// soma meses sem "pular" de mês (31/01 + 1 mês = 28/02 ou 29/02)
+function somarMeses($data, $meses) {
+    $t = strtotime($data);
+    $a = (int)date('Y', $t); $m = (int)date('n', $t) + (int)$meses; $d = (int)date('j', $t);
+    $a += intdiv($m - 1, 12); $m = ($m - 1) % 12 + 1;
+    $d = min($d, cal_dias($m, $a));
+    return sprintf('%04d-%02d-%02d', $a, $m, $d);
+}
+function cal_dias($m, $a) { return (int)date('t', mktime(0, 0, 0, $m, 1, $a)); }
+
+function primeiroNome($nome) {
+    $partes = preg_split('/\s+/', trim((string)$nome));
+    $p = $partes[0] ?? '';
+    if (function_exists('mb_convert_case')) return mb_convert_case($p, MB_CASE_TITLE, 'UTF-8');
+    return ucfirst(strtolower($p));
+}
+function linkWhats($numero, $texto = '') {
+    $d = soDigitos($numero);
+    if ($d === '') return '';
+    if (strlen($d) <= 11) $d = '55' . $d;
+    return 'https://wa.me/' . $d . ($texto !== '' ? '?text=' . rawurlencode($texto) : '');
+}
+function enderecoLoja($l) {
+    return trim(implode(', ', array_filter([
+        trim(($l['endlog'] ?? '') . ' ' . ($l['endnum'] ?? '')), $l['endbai'] ?? '', $l['endcid'] ?? '',
+    ])));
+}
+
+// limite de tentativas erradas por IP
+function arquivoLimite() {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
+    return rtrim(sys_get_temp_dir(), '/\\') . '/vlapp_' . md5($ip . 'vl') . '.json';
+}
+function errosRecentes($janelaSeg) {
+    $f = arquivoLimite();
+    $lista = is_file($f) ? json_decode((string)@file_get_contents($f), true) : [];
+    if (!is_array($lista)) $lista = [];
+    $agora = time();
+    return array_values(array_filter($lista, function ($t) use ($agora, $janelaSeg) { return $t > $agora - $janelaSeg; }));
+}
+function registrarErro($janelaSeg) {
+    $lista = errosRecentes($janelaSeg);
+    $lista[] = time();
+    @file_put_contents(arquivoLimite(), json_encode($lista), LOCK_EX);
+}
+
+$pdoCache = null;
+function conectar($cfg) {
+    global $pdoCache;
+    if ($pdoCache) return $pdoCache;
+    $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_TIMEOUT => 8];
+    if (!empty($cfg['dsn_teste'])) return $pdoCache = new PDO($cfg['dsn_teste'], null, null, $opts);
+    $b = $cfg['banco'];
+    $pdo = new PDO("mysql:host={$b['servidor']};dbname={$b['nome']};charset=utf8", $b['usuario'], $b['senha'], $opts);
+    $pdo->exec("SET time_zone = '-03:00'");
+    return $pdoCache = $pdo;
+}
+
+// lista de lojas (guardada por 1 hora para não consultar o banco a cada visita)
+function lojas($cfg) {
+    $cache = rtrim(sys_get_temp_dir(), '/\\') . '/vlapp_lojas_' . md5(json_encode($cfg['banco']) . ($cfg['dsn_teste'] ?? '')) . '.json';
+    if (is_file($cache) && filemtime($cache) > time() - 3600) {
+        $l = json_decode((string)@file_get_contents($cache), true);
+        if (is_array($l)) return $l;
+    }
+    try {
+        $st = conectar($cfg)->query('SELECT idloja, nloja, endlog, endnum, endbai, endcid, telefone, whatsapp FROM tblLojas ORDER BY nloja');
+        $l = $st->fetchAll();
+        @file_put_contents($cache, json_encode($l), LOCK_EX);
+        return $l;
+    } catch (Throwable $e) {
+        error_log('[app-vl lojas] ' . $e->getMessage());
+        return [];
+    }
+}
+
+// ---------------------------------------------------------------- consulta do pedido
+$erro = '';
+$pedido = null;
+$numDigitado = soDigitos($_POST['pedido'] ?? ($_GET['pedido'] ?? ''));
+$janelaSeg = (int)$cfg['janela_minutos'] * 60;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $fim = soDigitos($_POST['celular'] ?? '');
+    if (count(errosRecentes($janelaSeg)) >= (int)$cfg['max_tentativas_erradas']) {
+        $erro = 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
+    } elseif ($numDigitado === '' || strlen($numDigitado) > 10 || strlen($fim) !== 4) {
+        $erro = 'Digite o número do pedido e os 4 últimos dígitos do celular.';
+    } else {
+        try {
+            $st = conectar($cfg)->prepare(
+                'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel,
+                        l.nloja, l.endlog, l.endnum, l.endbai, l.endcid, l.telefone, l.whatsapp
+                   FROM tblPedidos p
+                   LEFT JOIN tblLojas l ON l.idloja = p.loja
+                  WHERE p.co = ?'
+            );
+            $st->execute([(int)$numDigitado]);
+            $linha = $st->fetch();
+            $confere = false;
+            if ($linha) {
+                foreach ([$linha['cel'], $linha['tel']] as $fone) {
+                    $d = soDigitos($fone);
+                    if (strlen($d) >= 4 && substr($d, -4) === $fim) { $confere = true; break; }
+                }
+            }
+            if ($confere) {
+                $pedido = $linha;
+            } else {
+                registrarErro($janelaSeg);
+                sleep(1);
+                $erro = 'Não encontramos um pedido com esses dados. Confira o número do pedido e os 4 últimos dígitos do celular cadastrado.';
+            }
+        } catch (Throwable $e) {
+            error_log('[app-vl] ' . $e->getMessage());
+            $erro = 'Não foi possível consultar agora. Tente novamente em alguns minutos.';
+        }
+    }
+}
+
+$listaLojas = lojas($cfg);
+$nome = $cfg['nome_otica'];
+$abaInicial = 'pedido';
+
+// ícones das abas (desenhos simples)
+$ICONES = [
+    'pedido'    => '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
+    'garantia'  => '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+    'cuidados'  => '<circle cx="7" cy="14" r="3.5"/><circle cx="17" cy="14" r="3.5"/><path d="M10.5 14h3M3.5 14L5 7M20.5 14L19 7"/>',
+    'lojas'     => '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    'novidades' => '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',
+];
+function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $svg . '</svg>'; }
+?>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="<?= h($cfg['nome_curto']) ?>">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.php">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<title><?= h($nome) ?></title>
+<style>
+  :root {
+    --fundo: #f4f6fb; --cartao: #fff; --texto: #1e293b; --suave: #64748b; --linha: #e2e8f0;
+    --cor: #4f46e5; --cor-escura: #3730a3; --cor-clara: #eef2ff; --ok: #16a34a; --ok-clara: #dcfce7;
+    --erro: #b91c1c; --erro-clara: #fee2e2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--fundo); }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--texto); font-size: 16px; line-height: 1.45; background: var(--fundo);
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  /* topo */
+  .topo {
+    position: sticky; top: 0; z-index: 5; background: var(--cor); color: #fff;
+    padding: calc(14px + env(safe-area-inset-top)) 18px 14px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .topo b { font-size: 20px; letter-spacing: 0.01em; }
+  #instalar {
+    display: none; background: #fff; color: var(--cor); border: 0; border-radius: 999px;
+    padding: 7px 14px; font-weight: 700; font-size: 14px; cursor: pointer;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 18px 16px 8px; }
+  .aba { display: none; }
+  .aba.ativa { display: block; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  h2 { font-size: 18px; margin: 4px 0 8px; }
+  .explica { color: var(--suave); font-size: 15px; margin-bottom: 14px; }
+  .cartao {
+    background: var(--cartao); border-radius: 16px; padding: 20px 18px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.06), 0 6px 20px rgba(15,23,42,0.05);
+  }
+
+  /* formulário */
+  label { display: block; font-weight: 600; font-size: 15px; margin: 12px 0 6px; }
+  label small { font-weight: 400; color: var(--suave); }
+  input[type=text], input:not([type]) , input[inputmode] {
+    width: 100%; font-size: 20px; padding: 12px 14px; border: 1.5px solid var(--linha); border-radius: 10px;
+    letter-spacing: 0.04em; background: #fff; color: var(--texto);
+  }
+  input:focus { outline: none; border-color: var(--cor); box-shadow: 0 0 0 3px var(--cor-clara); }
+  .lembrar { display: flex; gap: 8px; align-items: center; font-weight: 400; color: var(--suave); margin-top: 14px; }
+  .lembrar input { width: 18px; height: 18px; accent-color: var(--cor); }
+  .botao {
+    display: block; width: 100%; margin-top: 16px; padding: 14px; border: 0; border-radius: 10px;
+    background: var(--cor); color: #fff; font-size: 17px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer;
+  }
+  .botao.verde { background: var(--ok); }
+  .botao.claro { background: var(--cor-clara); color: var(--cor); }
+  .erro { background: var(--erro-clara); color: var(--erro); border-radius: 10px; padding: 12px 14px; font-size: 15px; margin-bottom: 4px; }
+  .salvo { display: none; align-items: center; justify-content: space-between; gap: 10px; }
+  .salvo .esquecer { background: none; border: 0; color: var(--suave); font-size: 14px; text-decoration: underline; cursor: pointer; }
+  .dica-ios { display: none; background: var(--cor-clara); color: var(--cor-escura); border-radius: 12px; padding: 12px 14px; font-size: 14px; margin-bottom: 14px; }
+
+  /* resultado */
+  .ola { font-size: 22px; font-weight: 800; }
+  .num { color: var(--suave); }
+  .destaque { margin: 16px 0 4px; padding: 14px 16px; border-radius: 12px; background: var(--cor-clara); color: var(--cor-escura); }
+  .destaque.pronto { background: var(--ok-clara); color: #14532d; }
+  .destaque b { display: block; font-size: 18px; margin-bottom: 2px; }
+  .linha-tempo { list-style: none; margin: 18px 0 4px; }
+  .linha-tempo li { position: relative; padding: 0 0 18px 40px; }
+  .linha-tempo li:last-child { padding-bottom: 0; }
+  .linha-tempo li::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: -2px; width: 2px; background: var(--linha); }
+  .linha-tempo li:last-child::before { display: none; }
+  .linha-tempo li.feito::before { background: var(--ok); }
+  .bolinha {
+    position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--linha);
+    background: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff;
+  }
+  .feito .bolinha { background: var(--ok); border-color: var(--ok); }
+  .atual .bolinha { background: var(--cor); border-color: var(--cor); box-shadow: 0 0 0 5px var(--cor-clara); }
+  .etapa-nome { font-weight: 700; padding-top: 3px; }
+  .pendente .etapa-nome { color: var(--suave); font-weight: 600; }
+  .etapa-desc { color: var(--suave); font-size: 14px; }
+  .infos { border-top: 1px solid var(--linha); margin-top: 18px; padding-top: 12px; font-size: 15px; }
+  .infos div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .infos span { color: var(--suave); }
+  .infos b { text-align: right; }
+  .nota { margin-top: 12px; font-size: 15px; color: var(--suave); }
+  .nota b { color: var(--texto); }
+
+  /* garantia */
+  .prazo { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linha); }
+  .prazo:last-of-type { border-bottom: 0; }
+  .prazo span { color: var(--suave); font-size: 14px; display: block; }
+  .selo { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--ok-clara); color: #14532d; white-space: nowrap; }
+  .selo.vencida { background: #f1f5f9; color: var(--suave); }
+  ul.regras { padding-left: 20px; }
+  ul.regras li { margin-bottom: 6px; }
+
+  /* cuidados */
+  details { border-bottom: 1px solid var(--linha); padding: 12px 0; }
+  details:last-child { border-bottom: 0; padding-bottom: 0; }
+  details:first-of-type { padding-top: 0; }
+  summary { font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--cor); font-size: 22px; font-weight: 400; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details ul { margin: 8px 0 0 20px; color: #334155; }
+  details li { margin-bottom: 6px; }
+
+  /* lojas */
+  .loja h2 { margin-bottom: 4px; }
+  .loja p { color: var(--suave); font-size: 15px; }
+  .loja .acoes { display: flex; gap: 8px; margin-top: 12px; }
+  .loja .acoes a { flex: 1; margin-top: 0; padding: 11px; font-size: 15px; }
+
+  /* barra de abas */
+  nav.abas {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #fff; border-top: 1px solid var(--linha);
+    display: flex; justify-content: space-around; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  nav.abas a {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none;
+    color: var(--suave); font-size: 11.5px; font-weight: 600; padding: 4px 0;
+  }
+  nav.abas svg { width: 25px; height: 25px; }
+  nav.abas a.ativa { color: var(--cor); }
+  .rodape { color: var(--suave); font-size: 13px; text-align: center; margin: 8px 0 12px; }
+</style>
+</head>
+<body>
+  <header class="topo">
+    <b><?= h($nome) ?></b>
+    <button id="instalar" type="button">Instalar app</button>
+  </header>
+
+  <main>
+    <!-- ============================== MEU PEDIDO -->
+    <section class="aba" id="aba-pedido">
+<?php if ($pedido):
+    $pos = $MAPA_STATUS[(int)$pedido['status']] ?? 0;
+    $pronto = ($pos === 3);
+    $previsao = dataBR($pedido['dtprev']);
+    $whats = linkWhats($pedido['whatsapp'] ?? '', 'Olá! Gostaria de falar sobre o meu pedido nº ' . $pedido['co'] . '.');
+    $endereco = enderecoLoja($pedido);
+?>
+      <div class="cartao">
+        <div class="ola">Olá, <?= h(primeiroNome($pedido['cliente'])) ?>!</div>
+        <div class="num">Pedido nº <?= h($pedido['co']) ?></div>
+        <div class="destaque <?= $pronto ? 'pronto' : '' ?>">
+          <b><?= h($ETAPAS[$pos][0]) ?></b><?= h($ETAPAS[$pos][1]) ?>
+        </div>
+        <ol class="linha-tempo">
+          <?php foreach ($ETAPAS as $i => $e):
+              $classe = $i < $pos ? 'feito' : ($i === $pos ? 'atual' : 'pendente');
+              if ($i === $pos && $i === count($ETAPAS) - 1) $classe = 'feito'; ?>
+            <li class="<?= $classe ?>">
+              <div class="bolinha"><?= $classe === 'feito' ? '✓' : '' ?></div>
+              <div class="etapa-nome"><?= h($e[0]) ?></div>
+              <?php if ($i === $pos && dataBR($pedido['dtstatus'])): ?><div class="etapa-desc">desde <?= h(dataBR($pedido['dtstatus'])) ?></div><?php endif; ?>
+            </li>
+          <?php endforeach; ?>
+        </ol>
+        <div class="infos">
+          <div><span>Data da compra</span><b><?= h(dataBR($pedido['dataco'])) ?></b></div>
+          <?php if ($previsao && $pos < 3): ?><div><span>Previsão de entrega</span><b><?= h($previsao) ?></b></div><?php endif; ?>
+          <?php if (!empty($pedido['nloja'])): ?><div><span>Loja</span><b><?= h($pedido['nloja']) ?></b></div><?php endif; ?>
+        </div>
+        <?php if ($pronto && $endereco): ?>
+          <p class="nota">Retire na loja <b><?= h($pedido['nloja']) ?></b>: <?= h($endereco) ?>.
+          <?php if (!empty($pedido['telefone'])): ?><br>Telefone: <b><?= h($pedido['telefone']) ?></b><?php endif; ?></p>
+        <?php endif; ?>
+        <?php if ($whats): ?><a class="botao verde" href="<?= h($whats) ?>" target="_blank" rel="noopener">Falar com a loja no WhatsApp</a><?php endif; ?>
+        <a class="botao claro" href="./#garantia">Ver a garantia deste pedido</a>
+        <a class="botao claro" href="./">Consultar outro pedido</a>
+      </div>
+<?php else: ?>
+      <div class="dica-ios" id="dica-ios">
+        <b>Instale o app no seu iPhone:</b> toque em <b>Compartilhar</b> (o quadrado com a seta) e depois em <b>Adicionar à Tela de Início</b>.
+      </div>
+      <div class="cartao salvo" id="salvo">
+        <div><b>Pedido nº <span id="salvo-num"></span></b><br><span class="num">salvo neste celular</span></div>
+        <div style="text-align:right">
+          <button class="botao" type="button" id="salvo-consultar" style="margin:0;padding:10px 16px;font-size:15px">Consultar</button>
+          <button class="esquecer" type="button" id="salvo-esquecer">esquecer</button>
+        </div>
+      </div>
+      <div class="cartao">
+        <h1>Como está o meu óculos?</h1>
+        <p class="explica">Digite o número do pedido (está no seu comprovante) e os 4 últimos dígitos do celular cadastrado na compra.</p>
+        <?php if ($erro): ?><div class="erro"><?= h($erro) ?></div><?php endif; ?>
+        <form method="post" action="./" autocomplete="off" id="form-pedido">
+          <label for="pedido">Número do pedido</label>
+          <input id="pedido" name="pedido" inputmode="numeric" pattern="[0-9]*" maxlength="10" required value="<?= h($numDigitado) ?>" placeholder="Ex.: 91418">
+          <label for="celular">4 últimos dígitos do celular <small>(cadastrado na compra)</small></label>
+          <input id="celular" name="celular" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="Ex.: 1234">
+          <label class="lembrar"><input type="checkbox" id="lembrar" checked> Lembrar este pedido neste celular</label>
+          <button class="botao" type="submit">Consultar</button>
+        </form>
+      </div>
+<?php endif; ?>
+    </section>
+
+    <!-- ============================== GARANTIA -->
+    <section class="aba" id="aba-garantia">
+      <h1>Garantia</h1>
+<?php if ($pedido && dataValida($pedido['dataco'])):
+    $hoje = date('Y-m-d');
+    $prazos = [
+        ['Armação', (int)$cfg['garantia_armacao_meses']],
+        ['Lentes',  (int)$cfg['garantia_lentes_meses']],
+    ]; ?>
+      <p class="explica">Pedido nº <?= h($pedido['co']) ?>, comprado em <?= h(dataBR($pedido['dataco'])) ?>.</p>
+      <div class="cartao">
+        <?php foreach ($prazos as $p):
+            if ($p[1] <= 0) continue;
+            $ate = somarMeses($pedido['dataco'], $p[1]);
+            $vale = $ate >= $hoje; ?>
+          <div class="prazo">
+            <div><b><?= h($p[0]) ?></b><span><?= $p[1] ?> meses · até <?= h(dataBR($ate)) ?></span></div>
+            <span class="selo <?= $vale ? '' : 'vencida' ?>"><?= $vale ? 'Na garantia' : 'Vencida' ?></span>
+          </div>
+        <?php endforeach; ?>
+      </div>
+<?php else: ?>
+      <p class="explica">Consulte o seu pedido na aba <a href="./#pedido">Meu pedido</a> para ver até quando vai a sua garantia.</p>
+      <div class="cartao">
+        <?php if ((int)$cfg['garantia_armacao_meses'] > 0): ?><div class="prazo"><div><b>Armação</b><span>a partir da data da compra</span></div><span class="selo"><?= (int)$cfg['garantia_armacao_meses'] ?> meses</span></div><?php endif; ?>
+        <?php if ((int)$cfg['garantia_lentes_meses'] > 0): ?><div class="prazo"><div><b>Lentes</b><span>a partir da data da compra</span></div><span class="selo"><?= (int)$cfg['garantia_lentes_meses'] ?> meses</span></div><?php endif; ?>
+      </div>
+<?php endif; ?>
+      <div class="cartao">
+        <h2>Como funciona</h2>
+        <ul class="regras"><?php foreach ($cfg['garantia_regras'] as $r): ?><li><?= h($r) ?></li><?php endforeach; ?></ul>
+      </div>
+    </section>
+
+    <!-- ============================== CUIDADOS -->
+    <section class="aba" id="aba-cuidados">
+      <h1>Cuidados com os óculos</h1>
+      <p class="explica">Dicas para as lentes e a armação durarem mais.</p>
+      <div class="cartao">
+        <details open>
+          <summary>Limpeza das lentes</summary>
+          <ul>
+            <li>Lave as lentes com água corrente e uma gota de sabão neutro.</li>
+            <li>Seque com a flanela que acompanha o óculos ou com lenço de papel macio, sem perfume.</li>
+            <li>Não limpe a seco nem com a roupa: a poeira risca as lentes.</li>
+            <li>Evite álcool, acetona, limpa-vidros e produtos abrasivos: eles danificam os tratamentos.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Uso e guarda</summary>
+          <ul>
+            <li>Tire e coloque o óculos com as duas mãos, para não entortar a armação.</li>
+            <li>Guarde sempre no estojo. Fora dele, apoie com as lentes viradas para cima.</li>
+            <li>Não deixe o óculos no carro ao sol nem perto de fontes de calor.</li>
+            <li>Não use o óculos na cabeça como tiara: isso alarga a armação.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Adaptação a óculos novos</summary>
+          <ul>
+            <li>É normal levar alguns dias para se acostumar com um grau novo ou uma armação nova.</li>
+            <li>Use o óculos o dia inteiro nos primeiros dias: a adaptação fica mais rápida.</li>
+            <li>Se o incômodo continuar depois de alguns dias, procure a loja.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Lentes multifocais</summary>
+          <ul>
+            <li>Para longe, olhe pela parte de cima das lentes; para perto, pela parte de baixo.</li>
+            <li>Para olhar para os lados, vire a cabeça, e não só os olhos.</li>
+            <li>Ao descer escadas, abaixe um pouco a cabeça para enxergar os degraus pela parte de cima.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Ajustes</summary>
+          <ul>
+            <li>Se a armação ficar torta, frouxa ou machucando, passe em uma das nossas lojas para um ajuste.</li>
+            <li>Evite apertar parafusos ou entortar hastes em casa.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <!-- ============================== LOJAS -->
+    <section class="aba" id="aba-lojas">
+      <h1>Nossas lojas</h1>
+<?php if (!$listaLojas): ?>
+      <p class="explica">Não foi possível carregar a lista de lojas agora. Tente novamente mais tarde.</p>
+<?php endif; ?>
+<?php foreach ($listaLojas as $l):
+    $end = enderecoLoja($l);
+    $hor = $cfg['horarios'][(int)$l['idloja']] ?? $cfg['horario_padrao'];
+    $w = linkWhats($l['whatsapp'] ?? '');
+    $mapa = $end !== '' ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($nome . ' ' . $end) : ''; ?>
+      <div class="cartao loja">
+        <h2><?= h($l['nloja']) ?></h2>
+        <?php if ($end): ?><p><?= h($end) ?></p><?php endif; ?>
+        <?php if ($hor): ?><p><?= h($hor) ?></p><?php endif; ?>
+        <?php if (!empty($l['telefone'])): ?><p>Telefone: <?= h($l['telefone']) ?></p><?php endif; ?>
+        <div class="acoes">
+          <?php if ($w): ?><a class="botao verde" href="<?= h($w) ?>" target="_blank" rel="noopener">WhatsApp</a><?php endif; ?>
+          <?php if ($mapa): ?><a class="botao claro" href="<?= h($mapa) ?>" target="_blank" rel="noopener">Como chegar</a><?php endif; ?>
+        </div>
+      </div>
+<?php endforeach; ?>
+    </section>
+
+    <!-- ============================== NOVIDADES -->
+    <section class="aba" id="aba-novidades">
+      <h1>Novidades</h1>
+      <div class="cartao">
+        <h2>Conheça nossa loja virtual</h2>
+        <p class="explica">Armações, óculos de sol e lançamentos da <?= h($nome) ?>.</p>
+        <a class="botao" href="<?= h($cfg['url_loja_virtual']) ?>" target="_blank" rel="noopener">Ver lançamentos</a>
+      </div>
+    </section>
+
+    <p class="rodape"><?= h($nome) ?></p>
+  </main>
+
+  <nav class="abas" aria-label="Seções">
+    <a href="./#pedido" data-aba="pedido"><?= icone($ICONES['pedido']) ?>Meu pedido</a>
+    <a href="./#garantia" data-aba="garantia"><?= icone($ICONES['garantia']) ?>Garantia</a>
+    <a href="./#cuidados" data-aba="cuidados"><?= icone($ICONES['cuidados']) ?>Cuidados</a>
+    <a href="./#lojas" data-aba="lojas"><?= icone($ICONES['lojas']) ?>Lojas</a>
+    <a href="./#novidades" data-aba="novidades"><?= icone($ICONES['novidades']) ?>Novidades</a>
+  </nav>
+
+<script>
+(function () {
+  var ABAS = ['pedido', 'garantia', 'cuidados', 'lojas', 'novidades'];
+
+  // ---------- troca de abas (sem recarregar a página)
+  function mostrar(aba) {
+    if (ABAS.indexOf(aba) < 0) aba = 'pedido';
+    ABAS.forEach(function (a) {
+      document.getElementById('aba-' + a).classList.toggle('ativa', a === aba);
+      document.querySelector('nav.abas a[data-aba="' + a + '"]').classList.toggle('ativa', a === aba);
+    });
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll('a[href^="./#"]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      var aba = a.getAttribute('href').slice(3);
+      e.preventDefault();
+      history.replaceState(null, '', '#' + aba);
+      mostrar(aba);
+    });
+  });
+  mostrar(location.hash.slice(1));
+
+  // ---------- lembrar o pedido neste celular
+  var CHAVE = 'vl-pedido';
+  function ler() { try { return JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { return null; } }
+  function gravar(v) { try { v ? localStorage.setItem(CHAVE, JSON.stringify(v)) : localStorage.removeItem(CHAVE); } catch (e) {} }
+  var form = document.getElementById('form-pedido');
+  if (form) {
+    var salvo = ler();
+    if (salvo && salvo.pedido && salvo.fim) {
+      document.getElementById('salvo').style.display = 'flex';
+      document.getElementById('salvo-num').textContent = salvo.pedido;
+      document.getElementById('salvo-consultar').onclick = function () {
+        form.pedido.value = salvo.pedido; form.celular.value = salvo.fim; form.submit();
+      };
+      document.getElementById('salvo-esquecer').onclick = function () {
+        gravar(null); document.getElementById('salvo').style.display = 'none';
+      };
+    }
+    form.addEventListener('submit', function () {
+      if (document.getElementById('lembrar').checked) gravar({ pedido: form.pedido.value.replace(/\D/g, ''), fim: form.celular.value.replace(/\D/g, '') });
+    });
+  }
+
+  // ---------- instalar o app
+  var instalado = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  var botao = document.getElementById('instalar'), pedidoInstalar = null;
+  window.addEventListener('beforeinstallprompt', function (e) {   // Android / Chrome
+    e.preventDefault(); pedidoInstalar = e; botao.style.display = 'inline-block';
+  });
+  botao.addEventListener('click', function () {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    pedidoInstalar.userChoice.then(function () { botao.style.display = 'none'; pedidoInstalar = null; });
+  });
+  var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  var dica = document.getElementById('dica-ios');
+  if (dica && iphone && !instalado) dica.style.display = 'block';
+
+  // ---------- funcionamento como app (service worker)
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "painel-otica",
+  "version": "1.0.0",
+  "description": "Painel de acompanhamento de serviços da ótica para monitor/TV",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

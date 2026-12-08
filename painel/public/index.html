@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Serviços</title>
+<style>
+  :root {
+    --fundo: #0b1220;
+    --painel: #111a2e;
+    --cartao: #18233b;
+    --borda: #24314f;
+    --texto: #f1f5f9;
+    --suave: #94a3b8;
+    --ok: #22c55e;
+    --atencao: #facc15;
+    --critico: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--fundo); color: var(--texto);
+    font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    display: flex; flex-direction: column;
+    font-size: clamp(12px, 0.95vw, 22px);
+  }
+
+  /* topo e rodapé escondidos para ganhar espaço (troque none por flex para voltar) */
+  header, footer { display: none !important; }
+
+  /* ---------- topo ---------- */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.9em 1.6em; border-bottom: 1px solid var(--borda);
+  }
+  .marca { display: flex; flex-direction: column; }
+  .marca b { font-size: 2em; letter-spacing: 0.01em; }
+  .marca span { color: var(--suave); font-size: 1.05em; }
+  .resumo { display: flex; gap: 2.2em; }
+  .resumo div { text-align: center; }
+  .resumo strong { display: block; font-size: 2.2em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .resumo small { color: var(--suave); font-size: 0.95em; }
+  .resumo .vermelho strong { color: var(--critico); }
+  .relogio { text-align: right; }
+  .relogio b { font-size: 2.6em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .relogio span { display: block; color: var(--suave); font-size: 1.05em; }
+
+  /* ---------- aviso de conexão ---------- */
+  #aviso {
+    display: none; background: var(--critico); color: #fff; text-align: center;
+    padding: 0.5em; font-weight: 600; font-size: 1.1em;
+  }
+  #aviso.demo { background: #334155; }
+
+  /* ---------- colunas ---------- */
+  main {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: repeat(var(--colunas, 5), 1fr);
+    gap: 1em; padding: 1em 1.2em;
+  }
+  .coluna {
+    background: var(--painel); border: 1px solid var(--borda); border-radius: 0.8em;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .coluna-topo {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.75em 1em; border-top: 0.35em solid var(--cor);
+    background: color-mix(in srgb, var(--cor) 14%, transparent);
+  }
+  .coluna-topo h2 { font-size: 1.25em; font-weight: 700; }
+  .coluna-topo .qtd {
+    font-size: 1.6em; font-weight: 800; min-width: 1.8em; text-align: center;
+    background: var(--cor); color: #0b1220; border-radius: 0.4em; padding: 0 0.3em;
+    font-variant-numeric: tabular-nums;
+  }
+  .lista { flex: 1; overflow: hidden; padding: 0.7em; display: flex; flex-direction: column; gap: 0.6em; }
+  .vazio { color: var(--suave); text-align: center; margin-top: 2em; font-size: 1.1em; }
+
+  /* ---------- cartões ---------- */
+  .cartao {
+    background: var(--cartao); border-radius: 0.6em; padding: 0.7em 0.85em;
+    border-left: 0.45em solid var(--ok); flex-shrink: 0;
+  }
+  .cartao.neutro { border-left-color: var(--cor); }
+  .cartao.atencao { border-left-color: var(--atencao); }
+  .cartao.critico { border-left-color: var(--critico); background: color-mix(in srgb, var(--critico) 12%, var(--cartao)); }
+  .linha1 { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6em; }
+  .nome { font-size: 1.35em; font-weight: 700; line-height: 1.2; }
+  .dias {
+    flex-shrink: 0; text-align: center; border-radius: 0.4em; padding: 0.15em 0.5em;
+    background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok);
+    font-weight: 800; font-size: 1.15em; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .atencao .dias { background: color-mix(in srgb, var(--atencao) 22%, transparent); color: var(--atencao); }
+  .critico .dias { background: var(--critico); color: #fff; }
+  .info { color: var(--suave); font-size: 0.98em; margin-top: 0.35em; display: flex; flex-wrap: wrap; gap: 0.25em 0.9em; }
+  .info b { color: var(--texto); font-weight: 600; }
+  .obs { font-size: 0.98em; margin-top: 0.3em; color: #cbd5e1; }
+  .tag {
+    display: inline-block; font-size: 0.8em; font-weight: 800; letter-spacing: 0.04em;
+    padding: 0.1em 0.45em; border-radius: 0.3em; margin-left: 0.4em; vertical-align: middle;
+  }
+  .tag.atraso { background: var(--critico); color: #fff; }
+  .tag.novo { background: #38bdf8; color: #0b1220; }
+  .cartao.chegou { animation: brilho 1.6s ease-in-out 6; }
+  @keyframes brilho { 50% { box-shadow: 0 0 0 0.2em #38bdf8; } }
+
+  /* ---------- alerta de pedido novo ---------- */
+  #alerta {
+    position: fixed; right: 1.5em; bottom: 1.5em; width: 36em; z-index: 10;
+    background: #1e1b4b; border: 0.2em solid #8b5cf6; border-radius: 1em;
+    padding: 1.2em 1.5em; box-shadow: 0 1em 3em rgba(0,0,0,0.6);
+    transform: translateY(130%); opacity: 0; transition: transform 0.6s, opacity 0.6s;
+  }
+  #alerta.visivel { transform: none; opacity: 1; animation: pulsar 1.5s ease-in-out 5; }
+  @keyframes pulsar { 50% { box-shadow: 0 0 0 0.6em rgba(139,92,246,0.45), 0 1em 3em rgba(0,0,0,0.6); } }
+  .alerta-topo { font-weight: 800; font-size: 1.5em; color: #c4b5fd; letter-spacing: 0.04em; margin-bottom: 0.4em; }
+  .alerta-item { padding: 0.55em 0; border-top: 1px solid rgba(255,255,255,0.12); }
+  .alerta-nome { font-size: 2em; font-weight: 800; line-height: 1.15; }
+  .alerta-info { font-size: 1.25em; color: var(--suave); margin-top: 0.2em; }
+  .alerta-info b { color: var(--texto); }
+  .alerta-obs { font-size: 1.2em; color: #cbd5e1; margin-top: 0.15em; }
+  .alerta-mais { font-size: 1.2em; color: #c4b5fd; font-weight: 700; padding-top: 0.4em; }
+  .alerta-barra { height: 0.35em; background: rgba(255,255,255,0.12); border-radius: 1em; margin-top: 0.8em; overflow: hidden; }
+  .alerta-barra i { display: block; height: 100%; width: 100%; background: #8b5cf6; }
+  @keyframes encolher { from { width: 100%; } to { width: 0; } }
+
+  /* ---------- rodapé ---------- */
+  footer {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0.55em 1.6em; border-top: 1px solid var(--borda); color: var(--suave); font-size: 1em;
+  }
+  .legenda { display: flex; gap: 1.4em; }
+  .legenda i { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 0.2em; margin-right: 0.4em; vertical-align: -0.05em; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="marca"><b id="nomeOtica">Painel de Serviços</b><span>Acompanhamento de pedidos · Montagem</span></div>
+    <div class="resumo" id="resumo"></div>
+    <div class="relogio"><b id="hora">--:--</b><span id="data"></span></div>
+  </header>
+  <div id="aviso"></div>
+  <main id="colunas"></main>
+  <div id="alerta"></div>
+  <footer>
+    <div class="legenda">
+      <span><i style="background:var(--ok)"></i>No prazo</span>
+      <span><i style="background:var(--atencao)"></i>Atenção</span>
+      <span><i style="background:var(--critico)"></i>Parado há muito tempo</span>
+      <span><i style="background:#38bdf8"></i>Acabou de chegar na etapa</span>
+    </div>
+    <div id="status">Carregando…</div>
+  </footer>
+
+<script>
+(function () {
+  // ---------- ajustes de exibição ----------
+  const ETAPAS_SEM_DIAS = ['AGUARDANDO_LAB'];  // colunas que não mostram dias nem cores de alerta
+  const MOSTRAR_ATRASADO = false;
+  const ETAPAS_COM_LOJA = ['MONTAGEM'];        // colunas que mostram a loja do pedido
+  const ETAPAS_OCULTAS = ['AGUARDANDO_LAB'];   // etapas que não aparecem como coluna
+
+  // Alerta de pedido novo (pedido que acabou de entrar nesta etapa pela 1ª vez)
+  const ETAPA_PEDIDO_NOVO = 'AGUARDANDO_LAB';
+  const SEGUNDOS_ALERTA = 30;
+  const MAX_NO_ALERTA = 4;                     // se chegarem vários juntos, mostra até 4 e "+N"
+  // Para ver um alerta de teste: http://IP:3000/?teste=alerta
+  const TESTE_ALERTA = new URLSearchParams(location.search).get('teste') === 'alerta';
+              // etiqueta ATRASADO (data de previsão vencida)
+
+  const $ = (id) => document.getElementById(id);
+  let intervalo = 15000;
+  let anteriores = null;            // "pedido|etapa" da última atualização
+  let etapasRenderizadas = '';
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const dataCurta = (iso) => iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—';
+  const textoDias = (n) => n === null ? '—' : n === 0 ? 'hoje' : n === 1 ? '1 dia' : n + ' dias';
+
+  // ---------- relógio ----------
+  function relogio() {
+    const a = new Date();
+    $('hora').textContent = a.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const dt = a.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('data').textContent = dt.charAt(0).toUpperCase() + dt.slice(1);
+  }
+  relogio(); setInterval(relogio, 1000);
+
+  // ---------- montagem das colunas ----------
+  function prepararColunas(etapas) {
+    const chave = etapas.map((e) => e.id).join(',');
+    if (chave === etapasRenderizadas) return;
+    etapasRenderizadas = chave;
+    const principais = etapas.filter((e) => !ETAPAS_OCULTAS.includes(e.id));
+    document.documentElement.style.setProperty('--colunas', principais.length);
+    $('colunas').innerHTML = principais.map((e) => `
+      <section class="coluna" style="--cor:${esc(e.cor)}">
+        <div class="coluna-topo"><h2>${esc(e.titulo)}</h2><span class="qtd" id="qtd-${e.id}">0</span></div>
+        <div class="lista" id="lista-${e.id}"></div>
+      </section>`).join('');
+
+  }
+
+  function nivel(p, etapa) {
+    if (ETAPAS_SEM_DIAS.includes(etapa.id)) return 'neutro';
+    if (MOSTRAR_ATRASADO && p.atrasado) return 'critico';
+    if (p.diasNaEtapa === null) return '';
+    if (p.diasNaEtapa >= etapa.critico) return 'critico';
+    if (p.diasNaEtapa >= etapa.atencao) return 'atencao';
+    return '';
+  }
+
+  function cartao(p, etapa, novo) {
+    const semDias = ETAPAS_SEM_DIAS.includes(etapa.id);
+    const tags = (MOSTRAR_ATRASADO && p.atrasado ? '<span class="tag atraso">ATRASADO</span>' : '') +
+                 (novo ? '<span class="tag novo">NOVO</span>' : '');
+    return `
+      <div class="cartao ${nivel(p, etapa)} ${novo ? 'chegou' : ''}">
+        <div class="linha1">
+          <div class="nome">${esc(p.cliente)}${tags}</div>
+          ${semDias ? '' : `<div class="dias">${textoDias(p.diasNaEtapa)}</div>`}
+        </div>
+        <div class="info">
+          <span>Pedido <b>${esc(p.pedido)}</b></span>
+          ${ETAPAS_COM_LOJA.includes(etapa.id) && p.loja ? `<span>Loja <b>${esc(p.loja)}</b></span>` : ''}
+        </div>
+        ${p.observacao ? `<div class="obs">${esc(p.observacao)}</div>` : ''}
+      </div>`;
+  }
+
+  // ---------- alerta de pedido novo ----------
+  let idsVistos = null;          // pedidos já vistos desde que a página abriu
+  const filaAlertas = [];
+  let alertaAtivo = false;
+  let testeFeito = false;
+
+  function verificarNovos(pedidos) {
+    if (idsVistos) {
+      const novos = pedidos.filter((p) => p.etapa === ETAPA_PEDIDO_NOVO && !idsVistos.has(p.pedido));
+      if (novos.length) { filaAlertas.push(novos); mostrarProximoAlerta(); }
+    } else {
+      idsVistos = new Set();     // 1ª carga: só memoriza, não alerta
+      if (TESTE_ALERTA && !testeFeito) {
+        testeFeito = true;
+        const exemplo = pedidos.filter((p) => p.etapa === ETAPA_PEDIDO_NOVO).slice(0, 1);
+        if (exemplo.length) setTimeout(() => { filaAlertas.push(exemplo); mostrarProximoAlerta(); }, 1500);
+      }
+    }
+    pedidos.forEach((p) => idsVistos.add(p.pedido));
+  }
+
+  function mostrarProximoAlerta() {
+    if (alertaAtivo || !filaAlertas.length) return;
+    alertaAtivo = true;
+    const lote = filaAlertas.shift();
+    const el = $('alerta');
+    const itens = lote.slice(0, MAX_NO_ALERTA).map((p) => `
+      <div class="alerta-item">
+        <div class="alerta-nome">${esc(p.cliente)}</div>
+        <div class="alerta-info">Pedido <b>${esc(p.pedido)}</b>${p.loja ? ` · Loja <b>${esc(p.loja)}</b>` : ''}</div>
+        ${p.observacao ? `<div class="alerta-obs">${esc(p.observacao)}</div>` : ''}
+      </div>`).join('');
+    const mais = lote.length > MAX_NO_ALERTA ? `<div class="alerta-mais">+ ${lote.length - MAX_NO_ALERTA} outro(s) pedido(s) novo(s)</div>` : '';
+    el.innerHTML = `
+      <div class="alerta-topo">🔔 ${lote.length > 1 ? lote.length + ' NOVOS PEDIDOS' : 'NOVO PEDIDO'}</div>
+      ${itens}${mais}
+      <div class="alerta-barra"><i style="animation: encolher ${SEGUNDOS_ALERTA}s linear forwards"></i></div>`;
+    el.classList.remove('visivel'); void el.offsetWidth; el.classList.add('visivel');
+    setTimeout(() => {
+      el.classList.remove('visivel');
+      setTimeout(() => { alertaAtivo = false; mostrarProximoAlerta(); }, 900);
+    }, SEGUNDOS_ALERTA * 1000);
+  }
+
+  function renderizar(d) {
+    $('nomeOtica').textContent = d.nomeOtica || 'Painel de Serviços';
+    document.title = (d.nomeOtica || 'Painel') + ' · Serviços';
+    prepararColunas(d.etapas);
+
+    const atuais = new Set(d.pedidos.map((p) => p.pedido + '|' + p.etapa));
+    let atrasados = 0, criticos = 0;
+
+    for (const etapa of d.etapas) {
+      const lista = d.pedidos
+        .filter((p) => p.etapa === etapa.id)
+        .sort((a, b) => (b.diasNaEtapa ?? 0) - (a.diasNaEtapa ?? 0) || String(a.dataVenda).localeCompare(String(b.dataVenda)));
+      lista.forEach((p) => { if (p.atrasado) atrasados++; if (nivel(p, etapa) === 'critico') criticos++; });
+
+      const el = $('lista-' + etapa.id);
+      if (!el) continue;                       // etapa sem coluna na tela
+      $('qtd-' + etapa.id).textContent = lista.length;
+      const topo = el.scrollTop;
+      el.innerHTML = lista.length
+        ? lista.map((p) => cartao(p, etapa, anteriores && !anteriores.has(p.pedido + '|' + p.etapa))).join('')
+        : '<div class="vazio">Nenhum pedido</div>';
+      el.scrollTop = topo;
+    }
+    anteriores = atuais;
+    verificarNovos(d.pedidos);
+
+    $('resumo').innerHTML = `
+      <div><strong>${d.pedidos.length}</strong><small>Em andamento</small></div>
+      ${MOSTRAR_ATRASADO ? `<div class="${atrasados ? 'vermelho' : ''}"><strong>${atrasados}</strong><small>Atrasados</small></div>` : ''}
+      <div class="${criticos ? 'vermelho' : ''}"><strong>${criticos}</strong><small>Em alerta</small></div>
+      <div><strong>${d.entreguesHoje}</strong><small>Entregues hoje</small></div>`;
+
+    const hora = d.atualizadoEm ? new Date(d.atualizadoEm).toLocaleTimeString('pt-BR') : '—';
+    $('status').textContent = 'Atualizado às ' + hora +
+      (d.naoMapeados && d.naoMapeados.length ? ` · ⚠ Status sem tradução: ${d.naoMapeados.join(', ')}` : '');
+
+    const aviso = $('aviso');
+    if (d.erro) {
+      aviso.className = ''; aviso.style.display = 'block';
+      aviso.textContent = `⚠ Sem conexão com o banco de dados — exibindo dados de ${hora}`;
+    } else if (d.modoDemo) {
+      aviso.className = 'demo'; aviso.style.display = 'block';
+      aviso.textContent = 'MODO DEMONSTRAÇÃO — dados fictícios (altere modoDemo no config.js)';
+    } else {
+      aviso.style.display = 'none';
+    }
+  }
+
+  // ---------- busca periódica ----------
+  async function buscar() {
+    try {
+      const r = await fetch('/api/painel', { cache: 'no-store' });
+      const d = await r.json();
+      intervalo = Math.max(5, d.intervaloTelaSegundos || 15) * 1000;
+      renderizar(d);
+    } catch (e) {
+      const aviso = $('aviso');
+      aviso.className = ''; aviso.style.display = 'block';
+      aviso.textContent = '⚠ Sem conexão com o servidor do painel — tentando novamente…';
+    }
+    setTimeout(buscar, intervalo);
+  }
+  buscar();
+
+  // ---------- rolagem automática quando a coluna não cabe na tela ----------
+  const pausa = {};
+  setInterval(() => {
+    document.querySelectorAll('.lista').forEach((el) => {
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 2) { el.scrollTop = 0; return; }
+      const agora = Date.now();
+      if (pausa[el.id] && agora < pausa[el.id]) return;
+      if (el.scrollTop >= max - 1) {           // chegou ao fim: espera e volta ao topo
+        pausa[el.id] = agora + 4000;
+        setTimeout(() => { el.scrollTop = 0; pausa[el.id] = Date.now() + 5000; }, 4000);
+      } else {
+        el.scrollTop += 1;
+      }
+    });
+  }, 40);
+
+  // recarrega a página 1x por dia (madrugada) para evitar travamentos em TVs
+  const carregadoEm = Date.now();
+  setInterval(() => {
+    const a = new Date();
+    if (a.getHours() === 4 && Date.now() - carregadoEm > 3600000) location.reload();
+  }, 60000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Arquivos com senha: NUNCA enviar para o GitHub
+app/config.php
+painel/config.js
+
+# Outros
+node_modules/
+*.db
+*.log
+.DS_Store
+Thumbs.db
