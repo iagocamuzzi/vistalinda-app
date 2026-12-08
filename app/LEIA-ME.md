@@ -41,12 +41,13 @@ Abra no Bloco de Notas e troque tudo o que estiver marcado com **`>>> CONFIRME <
 - QR Code no comprovante, link no SMS que o sistema já envia, item no menu da Nuvemshop.
 
 ## Notificações ("Seu óculos está pronto!")
-1. O cliente consulta o pedido e toca em **"🔔 Me avise quando o óculos ficar pronto"**. O celular pede permissão e, se ele permitir, chega na hora um aviso de confirmação.
+1. Na primeira consulta, ao tocar em **Consultar**, o celular pergunta se o app pode enviar notificações. Se o cliente permitir, os avisos daquele pedido já ficam ligados e chega na hora um aviso de confirmação. Nas próximas consultas, não aparece mais nenhuma pergunta: todo pedido consultado já fica com os avisos ligados.
 2. A cada 10 minutos, o **Crontab da Locaweb** chama o `verificar.php`. Ele olha no banco se esses pedidos mudaram de status e, quando for o caso, envia o aviso.
 3. Ao tocar no aviso, o app abre direto no pedido (se ele estiver salvo naquele celular).
 
 - No **iPhone**, só funciona com o app **instalado** na tela inicial (iOS 16.4 ou mais novo).
-- Quais etapas geram aviso, e com que texto: `avisos` no `config.php`. O padrão é só "pronto" (status 5).
+- Quais etapas geram aviso, e com que texto: `avisos` no `config.php`. O padrão é avisar em todas as etapas: lentes em produção (2), montagem (3), pronto (5) e entregue (6).
+- O celular sempre pede permissão na primeira vez. É uma regra do Android e do iPhone, e nenhum site ou app consegue pular essa etapa.
 - Os cadastros ficam em `app/dados/`, numa pasta criada sozinha e protegida. Não apague essa pasta: ela guarda as chaves das notificações. Se as chaves forem apagadas, os avisos já ativados param de funcionar.
 - Depois que o pedido é **entregue**, ou depois de 180 dias, o cadastro é apagado sozinho.
 - O envio é gratuito (serviços de notificação do Google e da Apple).

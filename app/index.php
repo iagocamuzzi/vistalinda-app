@@ -259,11 +259,13 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
           <p class="nota">Retire na loja <b><?= h($pedido['nloja']) ?></b>: <?= h($endereco) ?>.
           <?php if (!empty($pedido['telefone'])): ?><br>Telefone: <b><?= h($pedido['telefone']) ?></b><?php endif; ?></p>
         <?php endif; ?>
-        <?php if ($chavePush && $pos < 3):
-            $soPronto = array_keys($cfg['avisos']) === [5];
-            $textoBotao = $soPronto ? '🔔 Me avise quando o óculos ficar pronto' : '🔔 Receber avisos deste pedido'; ?>
+        <?php
+          // avisos ligados enquanto ainda houver alguma etapa com aviso pela frente
+          $temAvisoAFrente = false;
+          foreach (array_keys($cfg['avisos']) as $st) { if (($MAPA_STATUS[$st] ?? -1) > $pos) $temAvisoAFrente = true; }
+          if ($chavePush && $temAvisoAFrente): ?>
           <div class="avisos" id="avisos" data-pedido="<?= h($pedido['co']) ?>" data-fim="<?= h($fimDigitado) ?>" data-chave="<?= h($chavePush) ?>">
-            <button class="botao" type="button" id="btn-avisar"><?= h($textoBotao) ?></button>
+            <button class="botao" type="button" id="btn-avisar" style="display:none">🔔 Ativar avisos deste pedido</button>
             <p class="nota" id="avisos-msg"></p>
           </div>
         <?php endif; ?>
@@ -286,7 +288,7 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
         <h1>Como está o meu óculos?</h1>
         <p class="explica">Digite o número do pedido (está no seu comprovante) e os 4 últimos dígitos do celular cadastrado na compra.</p>
         <?php if ($erro): ?><div class="erro"><?= h($erro) ?></div><?php endif; ?>
-        <form method="post" action="./" autocomplete="off" id="form-pedido">
+        <form method="post" action="./" autocomplete="off" id="form-pedido" data-push="<?= $chavePush ? '1' : '0' ?>">
           <label for="pedido">Número do pedido</label>
           <input id="pedido" name="pedido" inputmode="numeric" pattern="[0-9]*" maxlength="10" required value="<?= h($numDigitado) ?>" placeholder="Ex.: 91418">
           <label for="celular">4 últimos dígitos do celular <small>(cadastrado na compra)</small></label>
@@ -491,33 +493,33 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   var dica = document.getElementById('dica-ios');
   if (dica && iphone && !instalado) dica.style.display = 'block';
 
-  // ---------- avisos (notificações) do pedido
+  // ---------- avisos (notificações): ativados sozinhos
+  var temSuporte = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  // Ao tocar em "Consultar", o celular pergunta se pode enviar notificações (só na 1ª vez).
+  if (form && form.dataset.push === '1' && temSuporte && Notification.permission === 'default') {
+    var perguntou = false;
+    form.addEventListener('submit', function (ev) {
+      if (perguntou) return;
+      ev.preventDefault(); perguntou = true;
+      var foi = false, seguir = function () { if (!foi) { foi = true; form.submit(); } };
+      try { var r = Notification.requestPermission(seguir); if (r && r.then) r.then(seguir, seguir); } catch (e) { seguir(); }
+      setTimeout(seguir, 20000);   // se o celular não responder, consulta mesmo assim
+    });
+  }
+
+  // Na tela do pedido: se o cliente já permitiu, os avisos deste pedido são ligados sozinhos.
   var av = document.getElementById('avisos');
   if (av) {
     var btn = document.getElementById('btn-avisar'), msg = document.getElementById('avisos-msg');
-    var marca = 'vl-aviso-' + av.dataset.pedido;
-    var ativo = function (t) { btn.style.display = 'none'; msg.className = 'nota ok'; msg.textContent = t; };
-    var temSuporte = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-    var jaAtivo = false; try { jaAtivo = localStorage.getItem(marca) === '1'; } catch (e) {}
-    if (jaAtivo && temSuporte && Notification.permission === 'granted') {
-      ativo('🔔 Avisos ativados neste celular para este pedido.');
-    } else if (!temSuporte) {
-      btn.style.display = 'none';
-      msg.innerHTML = iphone && !instalado
-        ? 'Para receber avisos no iPhone, instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Depois abra o app pelo ícone e consulte o pedido de novo.'
-        : 'Este navegador não permite notificações. Abra pelo Chrome (Android) ou instale o app.';
-    }
+    var mostrar = function (t, ok) { msg.className = ok ? 'nota ok' : 'nota'; msg.innerHTML = t; };
+    var erroVL = function (m) { var x = new Error(m); x.vl = true; return x; };
     var paraBytes = function (b64) {
       var s = atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
       var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a;
     };
-    var erroVL = function (m) { var x = new Error(m); x.vl = true; return x; };
-    btn.addEventListener('click', function () {
-      btn.disabled = true; msg.className = 'nota'; msg.textContent = 'Ativando…';
-      Notification.requestPermission().then(function (perm) {
-        if (perm !== 'granted') throw erroVL('As notificações não foram permitidas. Para ativar, libere as notificações deste site nas configurações do celular.');
-        return navigator.serviceWorker.ready;
-      }).then(function (reg) {
+    var ativar = function () {
+      return navigator.serviceWorker.ready.then(function (reg) {
         return reg.pushManager.getSubscription().then(function (sub) {
           return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: paraBytes(av.dataset.chave) });
         });
@@ -526,14 +528,42 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
           body: JSON.stringify({ pedido: av.dataset.pedido, fim: av.dataset.fim, inscricao: sub.toJSON() }) });
       }).then(function (r) { return r.json(); }).then(function (j) {
         if (!j.ok) throw erroVL(j.erro || 'Não foi possível ativar os avisos agora.');
-        try { localStorage.setItem(marca, '1'); } catch (e) {}
-        ativo('🔔 Pronto! Você vai receber um aviso neste celular' + (j.soPronto ? ' quando o óculos ficar pronto.' : ' a cada etapa do pedido.'));
-      }).catch(function (e) {
-        btn.disabled = false; msg.className = 'nota';
-        msg.textContent = (e && e.vl) ? e.message
-          : (e && e.name === 'NotAllowedError') ? 'As notificações estão bloqueadas neste navegador. Libere nas configurações do celular e tente de novo.'
-          : 'Não foi possível ativar os avisos neste celular agora. Tente de novo mais tarde.';
+        btn.style.display = 'none';
+        mostrar('🔔 Avisos ativados: você vai receber uma notificação neste celular ' +
+          (j.soPronto ? 'quando o óculos ficar pronto.' : 'a cada etapa do pedido.'), true);
       });
+    };
+    var falhou = function (e) {
+      btn.style.display = 'block'; btn.disabled = false;
+      mostrar((e && e.vl) ? e.message
+        : (e && e.name === 'NotAllowedError') ? 'As notificações estão bloqueadas neste navegador. Libere nas configurações do celular e tente de novo.'
+        : 'Não foi possível ativar os avisos neste celular agora. Tente de novo mais tarde.');
+    };
+    // situação da permissão (Notification.permission, conferida pela API de permissões quando existir)
+    var permissao = function () {
+      if (Notification.permission === 'granted') return Promise.resolve('granted');
+      if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve(Notification.permission);
+      return navigator.permissions.query({ name: 'notifications' }).then(function (r) {
+        return r.state === 'prompt' ? 'default' : r.state;
+      }, function () { return Notification.permission; });
+    };
+    if (!temSuporte) {
+      mostrar(iphone && !instalado
+        ? 'Para receber avisos do pedido no iPhone, instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Depois abra o app pelo ícone e consulte o pedido de novo.'
+        : 'Este navegador não permite notificações. Abra pelo Chrome (Android) ou instale o app.');
+    } else {
+      permissao().then(function (estado) {
+        if (estado === 'granted') { mostrar('Ativando avisos…'); return ativar(); }
+        if (estado === 'denied') { mostrar('As notificações deste site estão bloqueadas no celular. Para receber avisos do pedido, libere nas configurações do navegador.'); return; }
+        btn.style.display = 'block';   // ainda não perguntou (ex.: aberto pelo pedido salvo)
+      }).catch(falhou);
+    }
+    btn.addEventListener('click', function () {
+      btn.disabled = true; mostrar('Ativando…');
+      Notification.requestPermission().then(function (p) {
+        if (p !== 'granted') throw erroVL('As notificações não foram permitidas. Para ativar, libere as notificações deste site nas configurações do celular.');
+        return ativar();
+      }).catch(falhou);
     });
   }
 

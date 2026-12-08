@@ -36,23 +36,26 @@ if (!$pedido) responder(['ok' => false, 'erro' => $erro]);
 
 $co = (int)$pedido['co'];
 try {
-    alterarInscricoes($cfg, function (&$lista) use ($endpoint, $p256dh, $auth, $co, $pedido) {
+    $novo = alterarInscricoes($cfg, function (&$lista) use ($endpoint, $p256dh, $auth, $co, $pedido) {
+        $antes = count($lista);
         $lista = array_values(array_filter($lista, function ($i) use ($endpoint, $co) {
             return !($i['endpoint'] === $endpoint && (int)$i['pedido'] === $co);   // substitui se já existir
         }));
+        $novo = count($lista) === $antes;
         $lista[] = [
             'endpoint' => $endpoint, 'p256dh' => $p256dh, 'auth' => $auth,
             'pedido' => $co, 'status' => (int)$pedido['status'], 'criado' => time(),
         ];
+        return $novo;
     });
 } catch (Throwable $e) {
     error_log('[app-vl inscrever] ' . $e->getMessage());
     responder(['ok' => false, 'erro' => 'Não foi possível ativar os avisos agora. Tente novamente mais tarde.']);
 }
 
-// aviso de confirmação: mostra na hora que está tudo funcionando
+// aviso de confirmação (só na primeira vez deste pedido neste celular)
 $teste = 0;
-try {
+if ($novo) try {
     $teste = enviarPush($cfg, ['endpoint' => $endpoint, 'p256dh' => $p256dh, 'auth' => $auth], [
         'title' => $cfg['nome_otica'],
         'body'  => 'Avisos ativados! Vamos te avisar aqui sobre o pedido nº ' . $co . '.',

@@ -44,13 +44,14 @@ return [
     //  NOTIFICAÇÕES NO CELULAR DO CLIENTE
     //  Status (código da tblStatus) => texto do aviso.
     //  {pedido} = número do pedido · {loja} = nome da loja · {nome} = primeiro nome do cliente
-    //  Para avisar também em outras etapas, tire as // do começo da linha.
+    //  Para não avisar em alguma etapa, coloque // no começo da linha dela.
     //  Para desligar os avisos, deixe a lista vazia:  'avisos' => [],
     // -----------------------------------------------------------------
     'avisos' => [
-        // 2 => 'As lentes do seu pedido nº {pedido} já estão sendo fabricadas no laboratório.',
-        // 3 => 'Seu pedido nº {pedido} está na montagem. Falta pouco!',
+        2 => 'As lentes do seu pedido nº {pedido} já estão sendo fabricadas no laboratório.',
+        3 => 'Suas lentes chegaram! O pedido nº {pedido} está na montagem.',
         5 => 'Seu óculos está pronto! O pedido nº {pedido} já pode ser retirado na loja {loja}.',
+        6 => 'Pedido nº {pedido} entregue. Obrigado pela preferência, {nome}!',
     ],
     // Endereço do site (vai junto nos avisos para identificar quem envia)
     'contato_push' => 'https://oticavistalinda.com.br',
