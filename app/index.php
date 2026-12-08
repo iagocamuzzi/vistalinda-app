@@ -603,7 +603,7 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
   var av = document.getElementById('avisos');
   if (av) {
     var btn = document.getElementById('btn-avisar'), msg = document.getElementById('avisos-msg');
-    var mostrar = function (t, ok) { msg.className = ok ? 'nota ok' : 'nota'; msg.innerHTML = t; };
+    var mostrarAviso = function (t, ok) { msg.className = ok ? 'nota ok' : 'nota'; msg.innerHTML = t; };
     var erroVL = function (m) { var x = new Error(m); x.vl = true; return x; };
     var paraBytes = function (b64) {
       var s = atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
@@ -620,13 +620,13 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
       }).then(function (r) { return r.json(); }).then(function (j) {
         if (!j.ok) throw erroVL(j.erro || 'Não foi possível ativar os avisos agora.');
         btn.style.display = 'none';
-        mostrar('🔔 Avisos ativados: você vai receber uma notificação neste celular ' +
+        mostrarAviso('🔔 Avisos ativados: você vai receber uma notificação neste celular ' +
           (j.soPronto ? 'quando o óculos ficar pronto.' : 'a cada etapa do pedido.'), true);
       });
     };
     var falhou = function (e) {
       btn.style.display = 'block'; btn.disabled = false;
-      mostrar((e && e.vl) ? e.message
+      mostrarAviso((e && e.vl) ? e.message
         : (e && e.name === 'NotAllowedError') ? 'As notificações estão bloqueadas neste navegador. Libere nas configurações do celular e tente de novo.'
         : 'Não foi possível ativar os avisos neste celular agora. Tente de novo mais tarde.');
     };
@@ -639,18 +639,18 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
       }, function () { return Notification.permission; });
     };
     if (!temSuporte) {
-      mostrar(iphone && !instalado
+      mostrarAviso(iphone && !instalado
         ? 'Para receber avisos do pedido no iPhone, instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Depois abra o app pelo ícone e consulte o pedido de novo.'
         : 'Este navegador não permite notificações. Abra pelo Chrome (Android) ou instale o app.');
     } else {
       permissao().then(function (estado) {
-        if (estado === 'granted') { mostrar('Ativando avisos…'); return ativar(); }
-        if (estado === 'denied') { mostrar('As notificações deste site estão bloqueadas no celular. Para receber avisos do pedido, libere nas configurações do navegador.'); return; }
+        if (estado === 'granted') { mostrarAviso('Ativando avisos…'); return ativar(); }
+        if (estado === 'denied') { mostrarAviso('As notificações deste site estão bloqueadas no celular. Para receber avisos do pedido, libere nas configurações do navegador.'); return; }
         btn.style.display = 'block';   // ainda não perguntou (ex.: aberto pelo pedido salvo)
       }).catch(falhou);
     }
     btn.addEventListener('click', function () {
-      btn.disabled = true; mostrar('Ativando…');
+      btn.disabled = true; mostrarAviso('Ativando…');
       Notification.requestPermission().then(function (p) {
         if (p !== 'granted') throw erroVL('As notificações não foram permitidas. Para ativar, libere as notificações deste site nas configurações do celular.');
         return ativar();
