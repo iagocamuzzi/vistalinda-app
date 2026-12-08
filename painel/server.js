@@ -102,6 +102,7 @@ async function atualizar() {
   try {
     const linhas = config.modoDemo ? linhasDemo() : await conexao.consultar(config.consulta);
     estado = { ...processar(linhas), atualizadoEm: new Date().toISOString(), erro: null };
+    verSeMudouStatus(linhas);
     if (falhasSeguidas > 0) console.log(`[${hora}] Conexão com o banco restabelecida.`);
     falhasSeguidas = 0;
     if (estado.naoMapeados.length) {
@@ -144,33 +145,58 @@ const servidor = http.createServer((req, res) => {
 });
 
 // ---------------- avisos do app do cliente
-// A hospedagem não permite agendar de 10 em 10 minutos; então o painel, que fica
-// ligado o dia todo, chama a verificação dos avisos (verificar.php) de tempos em tempos.
-function chamarVerificacaoAvisos() {
-  const cfg = config.avisosApp;
-  const hora = new Date().toLocaleTimeString('pt-BR');
-  const mostrar = (cod, txt) => {
-    // só escreve na janela quando enviou algum aviso ou deu problema
-    if (cod !== 200 || /enviados: [1-9]|falhas: [1-9]|ERRO/.test(txt)) console.log(`[${hora}] Avisos do app (${cod}): ${txt.trim()}`);
-  };
-  const falha = (e) => console.error(`[${hora}] Avisos do app: não consegui chamar a verificação (${e.message})`);
+// O painel chama a verificação dos avisos (verificar.php) do app:
+//  - na hora em que percebe que algum pedido mudou de status (a cada consulta ao banco, ~20 s);
+//  - e também a cada X minutos, como garantia.
+let verificando = false, verificarDeNovo = false;
+function pedirVerificacao(cfg) {
+  const url = cfg.url;
   if (typeof fetch === 'function') {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 60000);
-    fetch(cfg.url, { signal: ctrl.signal })
-      .then((r) => r.text().then((txt) => mostrar(r.status, txt)))
-      .catch(falha)
+    return fetch(url, { signal: ctrl.signal })
+      .then((r) => r.text().then((txt) => ({ cod: r.status, txt })))
       .finally(() => clearTimeout(t));
-  } else {
-    const mod = cfg.url.startsWith('https') ? require('https') : require('http');
-    mod.get(cfg.url, { timeout: 60000 }, (r) => {
-      let txt = ''; r.on('data', (c) => (txt += c)); r.on('end', () => mostrar(r.statusCode, txt));
-    }).on('error', falha);
   }
+  return new Promise((ok, falha) => {
+    const mod = url.startsWith('https') ? require('https') : require('http');
+    mod.get(url, { timeout: 60000 }, (r) => {
+      let txt = ''; r.on('data', (c) => (txt += c)); r.on('end', () => ok({ cod: r.statusCode, txt }));
+    }).on('error', falha);
+  });
+}
+function chamarVerificacaoAvisos() {
+  const cfg = config.avisosApp;
+  if (!cfg || !cfg.url) return;
+  if (verificando) { verificarDeNovo = true; return; }   // já está chamando: chama de novo ao terminar
+  verificando = true;
+  const hora = new Date().toLocaleTimeString('pt-BR');
+  pedirVerificacao(cfg)
+    .then(({ cod, txt }) => {
+      // só escreve na janela quando enviou algum aviso ou deu problema
+      if (cod !== 200 || /enviados: [1-9]|falhas: [1-9]|ERRO/.test(txt)) console.log(`[${hora}] Avisos do app (${cod}): ${txt.trim()}`);
+    })
+    .catch((e) => console.error(`[${hora}] Avisos do app: não consegui chamar a verificação (${e.message})`))
+    .finally(() => {
+      verificando = false;
+      if (verificarDeNovo) { verificarDeNovo = false; chamarVerificacaoAvisos(); }
+    });
+}
+// compara o status de cada pedido com a consulta anterior
+let statusAnterior = null;
+function verSeMudouStatus(linhas) {
+  if (!config.avisosApp || !config.avisosApp.url) return;
+  const atual = new Map(linhas.map((l) => [String(l.pedido), String(l.status ?? '').trim()]));
+  if (statusAnterior) {
+    for (const [pedido, st] of atual) {
+      if (statusAnterior.has(pedido) && statusAnterior.get(pedido) !== st) { chamarVerificacaoAvisos(); break; }
+    }
+  }
+  statusAnterior = atual;
 }
 if (config.avisosApp && config.avisosApp.url) {
   setTimeout(chamarVerificacaoAvisos, 15000);
-  setInterval(chamarVerificacaoAvisos, Math.max(5, config.avisosApp.intervaloMinutos || 10) * 60000);
+  setInterval(chamarVerificacaoAvisos, Math.max(1, config.avisosApp.intervaloMinutos || 10) * 60000);
 }
 
 atualizar().then(() => {
@@ -180,7 +206,7 @@ atualizar().then(() => {
     console.log(` Painel da Ótica rodando ${config.modoDemo ? '(MODO DEMONSTRAÇÃO)' : ''}`);
     console.log(` Neste computador:  http://localhost:${config.porta}`);
     console.log(` Em outro (monitor): http://IP-DESTE-PC:${config.porta}`);
-    if (config.avisosApp && config.avisosApp.url) console.log(` Avisos do app: verificação a cada ${config.avisosApp.intervaloMinutos || 10} min`);
+    if (config.avisosApp && config.avisosApp.url) console.log(' Avisos do app: na hora da mudança de status (+ garantia a cada ' + (config.avisosApp.intervaloMinutos || 10) + ' min)');
     console.log('==============================================');
   });
 });

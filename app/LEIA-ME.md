@@ -42,7 +42,7 @@ Abra no Bloco de Notas e troque tudo o que estiver marcado com **`>>> CONFIRME <
 
 ## Notificações ("Seu óculos está pronto!")
 1. Na primeira consulta, ao tocar em **Consultar**, o celular pergunta se o app pode enviar notificações. Se o cliente permitir, os avisos daquele pedido já ficam ligados e chega na hora um aviso de confirmação. Nas próximas consultas, não aparece mais nenhuma pergunta: todo pedido consultado já fica com os avisos ligados.
-2. A cada 10 minutos, o **painel da TV** (computador da loja) chama o `verificar.php`. Ele olha no banco se esses pedidos mudaram de status e, quando for o caso, envia o aviso. A Locaweb não permite agendar de 10 em 10 minutos: o Crontab só roda das 2h às 3h, e o agendador HTTP só aceita frequência diária.
+2. O **painel da TV** (computador da loja) consulta o banco a cada 20 segundos. Quando percebe que algum pedido mudou de status, chama na hora o `verificar.php`, que envia o aviso; o atraso é de uns 20 a 30 segundos. A cada 10 minutos ele também chama a verificação, como garantia. A Locaweb compartilhada não permite agendar isso na hospedagem: o Crontab só roda das 2h às 3h, e o agendador HTTP só aceita frequência diária.
 3. Ao tocar no aviso, o app abre direto no pedido (se ele estiver salvo naquele celular).
 
 - No **iPhone**, só funciona com o app **instalado** na tela inicial (iOS 16.4 ou mais novo).
