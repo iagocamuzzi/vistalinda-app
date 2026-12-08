@@ -63,6 +63,8 @@ if (!empty($cfg['avisos'])) {
 
 $listaLojas = lojas($cfg);
 $nome = $cfg['nome_otica'];
+// "versão" dos ícones = data do arquivo: quando a imagem muda, o endereço muda e o celular baixa a nova
+$verIcone = (int)@filemtime(__DIR__ . '/icones/apple-touch-icon.png');
 $abaInicial = 'pedido';
 
 // ícones das abas (desenhos simples)
@@ -86,9 +88,9 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="<?= h($cfg['nome_curto']) ?>">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="manifest" href="manifest.php">
-<link rel="icon" href="icones/icone-192.png">
-<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<link rel="manifest" href="manifest.php?v=<?= $verIcone ?>">
+<link rel="icon" href="icones/icone-192.png?v=<?= $verIcone ?>">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png?v=<?= $verIcone ?>">
 <title><?= h($nome) ?></title>
 <style>
   :root {
@@ -438,7 +440,7 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 
   <div class="convite-fundo" id="convite" hidden>
     <div class="convite" role="dialog" aria-modal="true" aria-labelledby="convite-titulo">
-      <img class="convite-icone" src="icones/icone-192.png" alt="">
+      <img class="convite-icone" src="icones/icone-192.png?v=<?= $verIcone ?>" alt="">
       <h2 id="convite-titulo">Instale o app da <?= h($nome) ?></h2>
       <p class="explica">Acompanhe seu pedido, receba um aviso quando o óculos ficar pronto e veja sua garantia, direto da tela inicial do celular.</p>
       <div id="convite-android" hidden>
