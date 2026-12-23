@@ -6,7 +6,7 @@ Sistemas de apoio da ótica Vista Linda, ligados ao banco de pedidos (MySQL):
 |---|---|---|
 | `painel/` | Painel de produção para a TV da montagem (Node.js) | Computador da loja |
 | `app/` | App do cliente (PWA): pedido, garantia, cuidados, lojas, novidades | Hospedagem com PHP e HTTPS |
-| `garantia/` | Página interna da loja: Certificado de Garantia pelo número do pedido (com senha); independente do `app/` | Hospedagem com PHP |
+| `garantia/` | Página interna da loja: Certificado de Garantia pelo número do pedido (com senha); lê banco e regras do `app/config.php` | Hospedagem com PHP |
 | `docs/` | Demonstração do app com dados fictícios | GitHub Pages |
 
 ## ⚠ Senhas nunca vão para o GitHub
