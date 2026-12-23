@@ -41,6 +41,30 @@ function enderecoLoja($l) {
     ])));
 }
 
+// ---------------------------------------------------------------- garantia da armação
+// minúsculas e sem acento, para comparar palavras
+function textoSimples($t) {
+    $t = function_exists('mb_strtolower') ? mb_strtolower((string)$t, 'UTF-8') : strtolower((string)$t);
+    return strtr($t, ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','ê'=>'e','è'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i',
+                      'ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n']);
+}
+// Regra de garantia da armação pelo que está escrito no campo "Armação" do pedido.
+// A primeira regra (config 'garantia_armacao_regras') que tiver alguma das palavras vale;
+// nenhuma combinou = prazo padrão 'garantia_armacao_meses'. Compara só palavras inteiras.
+function garantiaArmacao($cfg, $arm) {
+    $txt = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', textoSimples($arm))) . ' ';
+    foreach (($cfg['garantia_armacao_regras'] ?? []) as $regra) {
+        foreach (($regra['palavras'] ?? []) as $palavra) {
+            $p = trim(preg_replace('/[^a-z0-9]+/', ' ', textoSimples($palavra)));
+            if ($p !== '' && strpos($txt, ' ' . $p . ' ') !== false) {
+                return ['meses' => (int)($regra['meses'] ?? 0), 'nome' => $regra['nome'] ?? '', 'aviso' => $regra['aviso'] ?? ''];
+            }
+        }
+    }
+    return ['meses' => (int)($cfg['garantia_armacao_meses'] ?? 0), 'nome' => '', 'aviso' => ''];
+}
+function textoMeses($n) { return $n == 1 ? '1 mês' : $n . ' meses'; }
+
 // ---------------------------------------------------------------- banco de dados
 function conectar($cfg) {
     static $pdo = null;
@@ -84,7 +108,7 @@ function consultarPedido($cfg, $numero, $fim) {
     }
     try {
         $st = conectar($cfg)->prepare(
-            'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel,
+            'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel, p.arm,
                     l.nloja, l.endlog, l.endnum, l.endbai, l.endcid, l.telefone, l.whatsapp
                FROM tblPedidos p
                LEFT JOIN tblLojas l ON l.idloja = p.loja

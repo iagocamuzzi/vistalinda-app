@@ -323,27 +323,40 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
       <h1>Garantia</h1>
 <?php if ($pedido && dataValida($pedido['dataco'])):
     $hoje = date('Y-m-d');
+    $ga = garantiaArmacao($cfg, $pedido['arm'] ?? '');
+    $descArm = trim((string)($pedido['arm'] ?? ''));
     $prazos = [
-        ['Armação', (int)$cfg['garantia_armacao_meses']],
-        ['Lentes',  (int)$cfg['garantia_lentes_meses']],
+        ['Armação', $ga['meses'], $ga['nome'], $descArm, $ga['aviso']],
+        ['Lentes',  (int)$cfg['garantia_lentes_meses'], '', '', ''],
     ]; ?>
       <p class="explica">Pedido nº <?= h($pedido['co']) ?>, comprado em <?= h(dataBR($pedido['dataco'])) ?>.</p>
       <div class="cartao">
         <?php foreach ($prazos as $p):
-            if ($p[1] <= 0) continue;
-            $ate = somarMeses($pedido['dataco'], $p[1]);
+            list($rotulo, $meses, $tipo, $desc, $aviso) = $p;
+            if ($meses <= 0 && $aviso === ''): continue; endif;
+            if ($meses <= 0): ?>
+          <div class="prazo">
+            <div><b><?= h($rotulo) ?></b><?php if ($desc): ?><span><?= h($desc) ?></span><?php endif; ?><span><?= h($aviso) ?></span></div>
+            <span class="selo vencida">Sem garantia</span>
+          </div>
+        <?php else:
+            $ate = somarMeses($pedido['dataco'], $meses);
             $vale = $ate >= $hoje; ?>
           <div class="prazo">
-            <div><b><?= h($p[0]) ?></b><span><?= $p[1] ?> meses · até <?= h(dataBR($ate)) ?></span></div>
+            <div><b><?= h($rotulo) ?></b><?php if ($desc): ?><span><?= h($desc) ?></span><?php endif; ?><span><?= $tipo ? h($tipo) . ' · ' : '' ?><?= h(textoMeses($meses)) ?> · até <?= h(dataBR($ate)) ?></span></div>
             <span class="selo <?= $vale ? '' : 'vencida' ?>"><?= $vale ? 'Na garantia' : 'Vencida' ?></span>
           </div>
-        <?php endforeach; ?>
+        <?php endif; endforeach; ?>
       </div>
 <?php else: ?>
       <p class="explica">Consulte o seu pedido na aba <a href="./#pedido">Meu pedido</a> para ver até quando vai a sua garantia.</p>
       <div class="cartao">
-        <?php if ((int)$cfg['garantia_armacao_meses'] > 0): ?><div class="prazo"><div><b>Armação</b><span>a partir da data da compra</span></div><span class="selo"><?= (int)$cfg['garantia_armacao_meses'] ?> meses</span></div><?php endif; ?>
-        <?php if ((int)$cfg['garantia_lentes_meses'] > 0): ?><div class="prazo"><div><b>Lentes</b><span>a partir da data da compra</span></div><span class="selo"><?= (int)$cfg['garantia_lentes_meses'] ?> meses</span></div><?php endif; ?>
+        <?php if ((int)$cfg['garantia_armacao_meses'] > 0): ?><div class="prazo"><div><b>Armação</b><span>a partir da data da compra</span></div><span class="selo"><?= h(textoMeses((int)$cfg['garantia_armacao_meses'])) ?></span></div><?php endif; ?>
+        <?php foreach (($cfg['garantia_armacao_regras'] ?? []) as $r): if (empty($r['nome'])) continue; ?>
+          <div class="prazo"><div><b><?= h($r['nome']) ?></b><span><?= (int)($r['meses'] ?? 0) > 0 ? 'a partir da data da compra' : h($r['aviso'] ?? '') ?></span></div>
+            <span class="selo <?= (int)($r['meses'] ?? 0) > 0 ? '' : 'vencida' ?>"><?= (int)($r['meses'] ?? 0) > 0 ? h(textoMeses((int)$r['meses'])) : 'Sem garantia' ?></span></div>
+        <?php endforeach; ?>
+        <?php if ((int)$cfg['garantia_lentes_meses'] > 0): ?><div class="prazo"><div><b>Lentes</b><span>a partir da data da compra</span></div><span class="selo"><?= h(textoMeses((int)$cfg['garantia_lentes_meses'])) ?></span></div><?php endif; ?>
       </div>
 <?php endif; ?>
       <div class="cartao">

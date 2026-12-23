@@ -13,8 +13,16 @@ return [
     'url_loja_virtual' => 'https://www.vistalinda.com.br',   // >>> CONFIRME <<<
 
     // Garantia, em meses, contada a partir da data da compra
-    'garantia_armacao_meses' => 12,   // >>> CONFIRME <<<
-    'garantia_lentes_meses'  => 12,   // >>> CONFIRME <<<
+    'garantia_lentes_meses'  => 12,   // todas as lentes
+    'garantia_armacao_meses' => 12,   // armações que não entram em nenhuma regra abaixo
+    // Regras da armação, pelo que está escrito no campo "Armação" do pedido.
+    // Vale a PRIMEIRA regra que tiver alguma das palavras (maiúsculas, minúsculas e acentos
+    // não fazem diferença; só palavras inteiras: "sp" não pega "esporte").
+    'garantia_armacao_regras' => [
+        ['palavras' => ['cliente'], 'meses' => 0, 'nome' => 'Armação do cliente',
+         'aviso' => 'A armação foi trazida pelo cliente, por isso não tem garantia da ótica.'],
+        ['palavras' => ['solar', 'solares', 'sp'], 'meses' => 3, 'nome' => 'Óculos de sol'],
+    ],
     // Texto com as regras da garantia (aparece na aba Garantia)
     'garantia_regras' => [            // >>> CONFIRME <<<
         'Cobre defeitos de fabricação da armação e das lentes.',
