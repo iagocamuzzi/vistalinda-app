@@ -16,12 +16,13 @@ return [
     'garantia_lentes_meses'  => 12,   // todas as lentes
     'garantia_armacao_meses' => 12,   // armações que não entram em nenhuma regra abaixo
     // Regras da armação, pelo que está escrito no campo "Armação" do pedido.
-    // Vale a PRIMEIRA regra que tiver alguma das palavras (maiúsculas, minúsculas e acentos
-    // não fazem diferença; só palavras inteiras: "sp" não pega "esporte").
+    // Vale a PRIMEIRA regra que combinar (maiúsculas, minúsculas e acentos não fazem diferença).
+    // Sem 'exato': basta o campo conter a palavra inteira ("armação do cliente" pega "cliente").
     'garantia_armacao_regras' => [
         ['palavras' => ['cliente'], 'meses' => 0, 'nome' => 'Armação do cliente',
          'aviso' => 'A armação foi trazida pelo cliente, por isso não tem garantia da ótica.'],
-        ['palavras' => ['solar', 'solares', 'sp'], 'meses' => 3, 'nome' => 'Óculos de sol'],
+        // 'exato' => true: o campo precisa ser SÓ a palavra ("SOLAR" ou "SP"); "RAY-BAN SOLAR" não entra
+        ['palavras' => ['solar', 'sp'], 'exato' => true, 'meses' => 3, 'nome' => 'Óculos de sol'],
     ],
     // Texto com as regras da garantia (aparece na aba Garantia)
     'garantia_regras' => [            // >>> CONFIRME <<<

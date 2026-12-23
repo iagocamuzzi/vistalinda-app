@@ -50,13 +50,16 @@ function textoSimples($t) {
 }
 // Regra de garantia da armação pelo que está escrito no campo "Armação" do pedido.
 // A primeira regra (config 'garantia_armacao_regras') que tiver alguma das palavras vale;
-// nenhuma combinou = prazo padrão 'garantia_armacao_meses'. Compara só palavras inteiras.
+// nenhuma combinou = prazo padrão 'garantia_armacao_meses'. Sem 'exato', basta conter a palavra inteira.
+// Com 'exato' => true, o campo inteiro precisa ser igual à palavra (ex.: só "SOLAR").
 function garantiaArmacao($cfg, $arm) {
-    $txt = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', textoSimples($arm))) . ' ';
+    $campo = trim(preg_replace('/[^a-z0-9]+/', ' ', textoSimples($arm)));
+    $txt = ' ' . $campo . ' ';
     foreach (($cfg['garantia_armacao_regras'] ?? []) as $regra) {
         foreach (($regra['palavras'] ?? []) as $palavra) {
             $p = trim(preg_replace('/[^a-z0-9]+/', ' ', textoSimples($palavra)));
-            if ($p !== '' && strpos($txt, ' ' . $p . ' ') !== false) {
+            $combina = !empty($regra['exato']) ? ($campo === $p) : (strpos($txt, ' ' . $p . ' ') !== false);
+            if ($p !== '' && $combina) {
                 return ['meses' => (int)($regra['meses'] ?? 0), 'nome' => $regra['nome'] ?? '', 'aviso' => $regra['aviso'] ?? ''];
             }
         }
