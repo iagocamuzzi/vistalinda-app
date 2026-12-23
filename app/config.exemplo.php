@@ -9,6 +9,9 @@ return [
     'nome_otica'  => 'Vista Linda',
     'nome_curto'  => 'Vista Linda',          // nome embaixo do ícone no celular (até 12 letras)
 
+    // CNPJ que aparece no Certificado de Garantia (vazio = não mostra)
+    'cnpj' => '',
+
     // Endereço da loja virtual (Nuvemshop) para a aba Novidades
     'url_loja_virtual' => 'https://www.vistalinda.com.br',   // >>> CONFIRME <<<
 

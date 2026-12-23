@@ -112,9 +112,17 @@ function consultarPedido($cfg, $numero, $fim) {
     try {
         $st = conectar($cfg)->prepare(
             'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel, p.arm,
-                    l.nloja, l.endlog, l.endnum, l.endbai, l.endcid, l.telefone, l.whatsapp
+                    p.vlr, p.obsolhos,
+                    COALESCE(NULLIF(TRIM(p.tipoutro), \'\'), t.ntipo)        AS tipo_desc,
+                    COALESCE(NULLIF(TRIM(p.matoutro), \'\'), m.nmat)         AS material_desc,
+                    COALESCE(NULLIF(TRIM(p.tratoutro), \'\'), tr.ntrat)      AS tratamento_desc,
+                    l.nloja, l.endlog, l.endnum, l.endbai, l.endcid, l.enduf, l.endcep,
+                    l.telefone, l.whatsapp, l.email AS loja_email
                FROM tblPedidos p
-               LEFT JOIN tblLojas l ON l.idloja = p.loja
+               LEFT JOIN tblLojas l        ON l.idloja = p.loja
+               LEFT JOIN tblTipos t        ON t.idt    = p.tipo
+               LEFT JOIN tblMateriais m    ON m.idm    = p.material
+               LEFT JOIN tblTratamentos tr ON tr.idt   = p.tratamento
               WHERE p.co = ?'
         );
         $st->execute([(int)$numero]);

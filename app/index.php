@@ -61,6 +61,65 @@ if (!empty($cfg['avisos'])) {
     try { $chavePush = chavesVapid($cfg)['publica']; } catch (Throwable $e) { error_log('[app-vl push] ' . $e->getMessage()); }
 }
 
+// ---------------------------------------------------------------- dados do certificado de garantia
+function foneBR($f) {
+    $d = soDigitos($f);
+    if (strlen($d) === 11) return sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 5), substr($d, 7));
+    if (strlen($d) === 10) return sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 4), substr($d, 6));
+    return trim((string)$f);
+}
+$certificado = null;
+if ($pedido && dataValida($pedido['dataco'])) {
+    $hojeC = date('Y-m-d');
+    $gaC = garantiaArmacao($cfg, $pedido['arm'] ?? '');
+    $garantiasC = [];
+    foreach ([['Armação', $gaC['meses'], $gaC['nome'], $gaC['aviso']], ['Lentes', (int)$cfg['garantia_lentes_meses'], '', '']] as $g) {
+        if ($g[1] > 0) {
+            $ate = somarMeses($pedido['dataco'], $g[1]);
+            $garantiasC[] = ['item' => $g[0], 'detalhe' => $g[2], 'prazo' => textoMeses($g[1]), 'ate' => dataBR($ate), 'situacao' => $ate >= $hojeC ? 'Na garantia' : 'Vencida'];
+        } elseif ($g[3] !== '') {
+            $garantiasC[] = ['item' => $g[0], 'detalhe' => $g[2], 'prazo' => 'Sem garantia', 'ate' => '-', 'situacao' => 'Sem garantia'];
+        }
+    }
+    $regrasC = $cfg['garantia_regras'] ?? [];
+    if ($gaC['meses'] <= 0 && $gaC['aviso'] !== '') $regrasC[] = $gaC['aviso'];
+    $fones = array_values(array_unique(array_filter([foneBR($pedido['cel'] ?? ''), foneBR($pedido['tel'] ?? '')])));
+    $entregue = (int)$pedido['status'] === 6;
+    $certificado = [
+        'numero'  => (string)$pedido['co'],
+        'emitido' => date('d/m/Y \à\s H:i'),
+        'otica'   => [
+            'nome'     => $cfg['nome_otica'],
+            'loja'     => trim((string)($pedido['nloja'] ?? '')),
+            'endereco' => enderecoLoja(array_merge($pedido, ['endcid' => ''])),
+            'cidade'   => trim(implode(' · ', array_filter([
+                trim(($pedido['endcid'] ?? '') . (!empty($pedido['enduf']) ? '/' . $pedido['enduf'] : '')),
+                !empty($pedido['endcep']) ? 'CEP ' . $pedido['endcep'] : '',
+            ]))),
+            'telefone' => foneBR($pedido['telefone'] ?? ''),
+            'whatsapp' => foneBR($pedido['whatsapp'] ?? ''),
+            'email'    => trim((string)($pedido['loja_email'] ?? '')),
+            'cnpj'     => trim((string)($cfg['cnpj'] ?? '')),
+        ],
+        'cliente' => ['nome' => trim((string)$pedido['cliente']), 'telefone' => implode(' / ', $fones)],
+        'datas'   => [
+            'compra'   => dataBR($pedido['dataco']),
+            'entrega'  => $entregue ? dataBR($pedido['dtstatus']) : '',
+            'previsao' => $entregue ? '' : dataBR($pedido['dtprev']),
+        ],
+        'lentes'  => [
+            'tipo'       => trim((string)($pedido['tipo_desc'] ?? '')),
+            'material'   => trim((string)($pedido['material_desc'] ?? '')),
+            'tratamento' => trim((string)($pedido['tratamento_desc'] ?? '')),
+            'obs'        => trim((string)($pedido['obsolhos'] ?? '')),
+        ],
+        'armacao'   => trim((string)($pedido['arm'] ?? '')),
+        'valor'     => 'R$ ' . number_format((float)($pedido['vlr'] ?? 0), 2, ',', '.'),
+        'garantias' => $garantiasC,
+        'regras'    => array_values($regrasC),
+    ];
+}
+
 $listaLojas = lojas($cfg);
 $nome = $cfg['nome_otica'];
 // "versão" dos ícones = data do arquivo: quando a imagem muda, o endereço muda e o celular baixa a nova
@@ -348,6 +407,15 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
           </div>
         <?php endif; endforeach; ?>
       </div>
+      <?php if ($certificado): ?>
+      <div class="cartao">
+        <h2>Certificado de Garantia</h2>
+        <p class="explica">Baixe o certificado em PDF com os dados do pedido e da garantia, para guardar ou imprimir.</p>
+        <button class="botao" type="button" id="btn-certificado">📄 Baixar Certificado de Garantia</button>
+        <p class="nota" id="cert-msg"></p>
+        <script type="application/json" id="dados-certificado"><?= json_encode($certificado, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+      </div>
+      <?php endif; ?>
 <?php else: ?>
       <p class="explica">Consulte o seu pedido na aba <a href="./#pedido">Meu pedido</a> para ver até quando vai a sua garantia.</p>
       <div class="cartao">
@@ -670,6 +738,203 @@ function icone($svg) { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
         if (p !== 'granted') throw erroVL('As notificações não foram permitidas. Para ativar, libere as notificações deste site nas configurações do celular.');
         return ativar();
       }).catch(falhou);
+    });
+  }
+
+  // ---------- certificado de garantia (PDF gerado no próprio celular)
+  var btnCert = document.getElementById('btn-certificado');
+  if (btnCert) {
+    var msgCert = document.getElementById('cert-msg');
+    var dadosCert = JSON.parse(document.getElementById('dados-certificado').textContent);
+    var pdfPronto = null, gerando = null;
+    var carregarBiblioteca = function () {
+      if (window.PDFLib) return Promise.resolve();
+      return new Promise(function (ok, erro) {
+        var sc = document.createElement('script'); sc.src = 'js/pdf-lib.min.js'; sc.onload = ok; sc.onerror = erro;
+        document.head.appendChild(sc);
+      });
+    };
+    var preparar = function () {
+      if (!gerando) gerando = carregarBiblioteca().then(function () { return montarCertificado(dadosCert); })
+        .then(function (bytes) { pdfPronto = bytes; return bytes; });
+      return gerando;
+    };
+    var entregar = function (bytes) {
+      var nomeArq = 'certificado-garantia-' + dadosCert.numero + '.pdf';
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      var arquivo = null;
+      try { arquivo = new File([blob], nomeArq, { type: 'application/pdf' }); } catch (e) {}
+      // iPhone: abre a tela de compartilhar (Salvar em Arquivos, enviar, imprimir)
+      if (iphone && arquivo && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+        return navigator.share({ files: [arquivo], title: 'Certificado de Garantia' }).catch(function (e) {
+          if (e && e.name === 'AbortError') return;
+          baixar(blob, nomeArq);
+        });
+      }
+      baixar(blob, nomeArq);
+    };
+    var baixar = function (blob, nomeArq) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a'); a.href = url; a.download = nomeArq;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      msgCert.textContent = 'Certificado gerado. Se não aparecer, confira a pasta de downloads do celular.';
+    };
+    btnCert.addEventListener('click', function () {
+      if (pdfPronto) { entregar(pdfPronto); return; }
+      btnCert.disabled = true; msgCert.textContent = 'Gerando o certificado…';
+      preparar().then(function () {
+        btnCert.disabled = false; msgCert.textContent = '';
+        // o iPhone exige um novo toque para salvar depois de gerar
+        if (iphone) { btnCert.textContent = '📄 Salvar Certificado de Garantia'; msgCert.textContent = 'Pronto! Toque no botão para salvar.'; }
+        else entregar(pdfPronto);
+      }).catch(function () {
+        btnCert.disabled = false; gerando = null;
+        msgCert.textContent = 'Não foi possível gerar o certificado agora. Verifique a internet e tente de novo.';
+      });
+    });
+    // já deixa o PDF pronto quando a pessoa abre a aba Garantia
+    document.querySelector('nav.abas a[data-aba="garantia"]').addEventListener('click', function () { setTimeout(function () { preparar().catch(function () {}); }, 300); });
+    if (location.hash === '#garantia') setTimeout(function () { preparar().catch(function () {}); }, 300);
+  }
+
+  // Monta o PDF (A4) com a logomarca, os dados da loja, do cliente, do pedido e da garantia.
+  function montarCertificado(d) {
+    var L = window.PDFLib, rgb = L.rgb;
+    var VERM = rgb(0.678, 0.094, 0.094), ESCURO = rgb(0.12, 0.16, 0.23), SUAVE = rgb(0.39, 0.45, 0.55), LINHA = rgb(0.88, 0.9, 0.93);
+    var EXTRAS = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+    var limpo = function (t) {   // só caracteres que a fonte do PDF conhece
+      return String(t == null ? '' : t).replace(/[\u2010-\u2012]/g, '-').split('').map(function (c) {
+        var n = c.charCodeAt(0);
+        return (n >= 32 && n < 127) || (n >= 160 && n < 256) || EXTRAS.indexOf(c) >= 0 ? c : (n < 32 ? ' ' : '?');
+      }).join('');
+    };
+    return Promise.all([
+      L.PDFDocument.create(),
+      fetch('icones/logo-certificado.png').then(function (r) { if (!r.ok) throw new Error('logo'); return r.arrayBuffer(); }),
+    ]).then(function (res) {
+      var pdf = res[0];
+      pdf.setTitle('Certificado de Garantia - Pedido ' + d.numero);
+      pdf.setAuthor(limpo(d.otica.nome)); pdf.setCreator(limpo(d.otica.nome));
+      return Promise.all([pdf, pdf.embedFont(L.StandardFonts.Helvetica), pdf.embedFont(L.StandardFonts.HelveticaBold), pdf.embedPng(res[1])]);
+    }).then(function (r) {
+      var pdf = r[0], fonte = r[1], negrito = r[2], logo = r[3];
+      var W = 595.28, H = 841.89, M = 48, LARG = W - 2 * M;
+      var pagina = pdf.addPage([W, H]), y = H - M;
+
+      var texto = function (t, x, yy, tam, f, cor) { pagina.drawText(limpo(t), { x: x, y: yy, size: tam, font: f || fonte, color: cor || ESCURO }); };
+      var quebrar = function (t, f, tam, largura) {
+        var palavras = limpo(t).split(/\s+/), linhas = [], atual = '';
+        palavras.forEach(function (p) {
+          var teste = atual ? atual + ' ' + p : p;
+          if (f.widthOfTextAtSize(teste, tam) > largura && atual) { linhas.push(atual); atual = p; } else atual = teste;
+        });
+        if (atual) linhas.push(atual);
+        return linhas.length ? linhas : [''];
+      };
+      var novaPaginaSePreciso = function (altura) {
+        if (y - altura < M + 40) { pagina = pdf.addPage([W, H]); y = H - M; }
+      };
+      var secao = function (titulo) {
+        novaPaginaSePreciso(40);
+        y -= 22;
+        texto(titulo.toUpperCase(), M, y, 10, negrito, VERM);
+        y -= 7;
+        pagina.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 0.8, color: LINHA });
+        y -= 4;
+      };
+      var campo = function (rotulo, valor) {
+        if (!valor) return;
+        var linhas = quebrar(valor, fonte, 10.5, LARG - 150);
+        novaPaginaSePreciso(14 * linhas.length + 4);
+        y -= 15;
+        texto(rotulo, M, y, 9.5, fonte, SUAVE);
+        linhas.forEach(function (l, i) { texto(l, M + 150, y - i * 13.5, 10.5, fonte, ESCURO); });
+        y -= (linhas.length - 1) * 13.5;
+      };
+
+      // ----- cabeçalho: logomarca + título
+      var lh = 78, lw = logo.width * lh / logo.height;
+      pagina.drawImage(logo, { x: M, y: y - lh, width: lw, height: lh });
+      var tit = 'CERTIFICADO DE GARANTIA';
+      texto(tit, W - M - negrito.widthOfTextAtSize(tit, 17), y - 30, 17, negrito, ESCURO);
+      var sub = 'Pedido nº ' + d.numero;
+      texto(sub, W - M - fonte.widthOfTextAtSize(limpo(sub), 12), y - 50, 12, fonte, VERM);
+      var emi = 'Emitido em ' + d.emitido;
+      texto(emi, W - M - fonte.widthOfTextAtSize(limpo(emi), 9), y - 66, 9, fonte, SUAVE);
+      y -= lh + 6;
+
+      // ----- ótica
+      secao('Ótica');
+      campo('Empresa', d.otica.nome + (d.otica.loja ? ' - Loja ' + d.otica.loja : ''));
+      campo('CNPJ', d.otica.cnpj);
+      campo('Endereço', d.otica.endereco);
+      campo('Cidade', d.otica.cidade);
+      campo('Telefone', d.otica.telefone);
+      campo('WhatsApp', d.otica.whatsapp);
+      campo('E-mail', d.otica.email);
+
+      // ----- cliente
+      secao('Cliente');
+      campo('Nome', d.cliente.nome);
+      campo('Telefone', d.cliente.telefone);
+
+      // ----- pedido
+      secao('Pedido');
+      campo('Número do pedido', d.numero);
+      campo('Data da compra', d.datas.compra);
+      campo('Data da entrega', d.datas.entrega);
+      campo('Previsão de entrega', d.datas.previsao);
+      campo('Valor total', d.valor);
+
+      // ----- características
+      secao('Características');
+      campo('Tipo de lente', d.lentes.tipo);
+      campo('Material', d.lentes.material);
+      campo('Tratamento', d.lentes.tratamento);
+      campo('Observação', d.lentes.obs);
+      campo('Armação', d.armacao);
+
+      // ----- garantia (tabela)
+      secao('Garantia');
+      var cols = [M, M + 120, M + 255, M + 350, M + 430];
+      novaPaginaSePreciso(20 + 18 * d.garantias.length);
+      y -= 15;
+      ['Item', 'Tipo', 'Prazo', 'Válida até', 'Situação'].forEach(function (c, i) { texto(c, cols[i], y, 9, negrito, SUAVE); });
+      d.garantias.forEach(function (g) {
+        y -= 17;
+        texto(g.item, cols[0], y, 10.5, negrito, ESCURO);
+        texto(g.detalhe || '-', cols[1], y, 10, fonte, ESCURO);
+        texto(g.prazo, cols[2], y, 10, fonte, ESCURO);
+        texto(g.ate, cols[3], y, 10, fonte, ESCURO);
+        texto(g.situacao, cols[4], y, 10, negrito, g.situacao === 'Na garantia' ? rgb(0.09, 0.5, 0.24) : SUAVE);
+      });
+      y -= 6;
+      campo('Início da garantia', 'Prazos contados a partir da data da compra (' + d.datas.compra + ').');
+
+      // ----- condições
+      if (d.regras && d.regras.length) {
+        secao('Condições da garantia');
+        d.regras.forEach(function (rg) {
+          var linhas = quebrar(rg, fonte, 10, LARG - 14);
+          novaPaginaSePreciso(13 * linhas.length + 6);
+          y -= 14;
+          texto('•', M + 2, y, 10, negrito, VERM);
+          linhas.forEach(function (l, i) { texto(l, M + 14, y - i * 13, 10, fonte, ESCURO); });
+          y -= (linhas.length - 1) * 13;
+        });
+      }
+
+      // ----- rodapé em todas as páginas
+      var paginas = pdf.getPages();
+      paginas.forEach(function (pg, i) {
+        pg.drawLine({ start: { x: M, y: M + 14 }, end: { x: W - M, y: M + 14 }, thickness: 0.6, color: LINHA });
+        var rod = 'Guarde este certificado e apresente-o junto com o óculos para usar a garantia.';
+        pg.drawText(limpo(rod), { x: M, y: M, size: 8.5, font: fonte, color: SUAVE });
+        var pg2 = 'Página ' + (i + 1) + ' de ' + paginas.length;
+        pg.drawText(limpo(pg2), { x: W - M - fonte.widthOfTextAtSize(limpo(pg2), 8.5), y: M, size: 8.5, font: fonte, color: SUAVE });
+      });
+      return pdf.save();
     });
   }
 
