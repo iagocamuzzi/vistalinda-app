@@ -11,3 +11,6 @@ Thumbs.db
 
 # Chaves e cadastros das notificações
 app/dados/
+
+# Senha da página interna de certificados
+garantia/config.php

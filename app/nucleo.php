@@ -98,19 +98,9 @@ function registrarErro($janelaSeg) {
     @file_put_contents(arquivoLimite(), json_encode($lista), LOCK_EX);
 }
 
-// Consulta um pedido conferindo os 4 últimos dígitos do celular (ou do telefone).
-// Devolve [pedido ou null, mensagem de erro].
-function consultarPedido($cfg, $numero, $fim) {
-    $numero = soDigitos($numero); $fim = soDigitos($fim);
-    $janelaSeg = (int)$cfg['janela_minutos'] * 60;
-    if (count(errosRecentes($janelaSeg)) >= (int)$cfg['max_tentativas_erradas']) {
-        return [null, 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'];
-    }
-    if ($numero === '' || strlen($numero) > 10 || strlen($fim) !== 4) {
-        return [null, 'Digite o número do pedido e os 4 últimos dígitos do celular.'];
-    }
-    try {
-        $st = conectar($cfg)->prepare(
+// Lê um pedido pelo número (sem conferir o celular). Devolve a linha ou null. Erro de banco = exceção.
+function buscarPedido($cfg, $numero) {
+    $st = conectar($cfg)->prepare(
             'SELECT p.co, p.cliente, p.status, p.dataco, p.dtstatus, p.dtprev, p.cel, p.tel, p.arm,
                     p.vlr, p.obsolhos,
                     COALESCE(NULLIF(TRIM(p.tipoutro), \'\'), t.ntipo)        AS tipo_desc,
@@ -125,8 +115,24 @@ function consultarPedido($cfg, $numero, $fim) {
                LEFT JOIN tblTratamentos tr ON tr.idt   = p.tratamento
               WHERE p.co = ?'
         );
-        $st->execute([(int)$numero]);
-        $linha = $st->fetch();
+    $st->execute([(int)soDigitos($numero)]);
+    $linha = $st->fetch();
+    return $linha ?: null;
+}
+
+// Consulta um pedido conferindo os 4 últimos dígitos do celular (ou do telefone).
+// Devolve [pedido ou null, mensagem de erro].
+function consultarPedido($cfg, $numero, $fim) {
+    $numero = soDigitos($numero); $fim = soDigitos($fim);
+    $janelaSeg = (int)$cfg['janela_minutos'] * 60;
+    if (count(errosRecentes($janelaSeg)) >= (int)$cfg['max_tentativas_erradas']) {
+        return [null, 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'];
+    }
+    if ($numero === '' || strlen($numero) > 10 || strlen($fim) !== 4) {
+        return [null, 'Digite o número do pedido e os 4 últimos dígitos do celular.'];
+    }
+    try {
+        $linha = buscarPedido($cfg, $numero);
         if ($linha) {
             foreach ([$linha['cel'], $linha['tel']] as $fone) {
                 $d = soDigitos($fone);
@@ -302,4 +308,64 @@ function textoAviso($cfg, $status, $pedido, $loja, $cliente) {
         return strtr($t, $trocas);
     };
     return [$ajusta($titulo), $ajusta($texto)];
+}
+
+// ---------------------------------------------------------------- certificado de garantia
+function foneBR($f) {
+    $d = soDigitos($f);
+    if (strlen($d) === 11) return sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 5), substr($d, 7));
+    if (strlen($d) === 10) return sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 4), substr($d, 6));
+    return trim((string)$f);
+}
+
+// Junta tudo o que vai no Certificado de Garantia de um pedido (lido por consultarPedido ou buscarPedido)
+function dadosCertificado($cfg, $pedido) {
+    $hojeC = date('Y-m-d');
+    $gaC = garantiaArmacao($cfg, $pedido['arm'] ?? '');
+    $garantiasC = [];
+    foreach ([['Armação', $gaC['meses'], $gaC['nome'], $gaC['aviso']], ['Lentes', (int)$cfg['garantia_lentes_meses'], '', '']] as $g) {
+        if ($g[1] > 0) {
+            $ate = somarMeses($pedido['dataco'], $g[1]);
+            $garantiasC[] = ['item' => $g[0], 'detalhe' => $g[2], 'prazo' => textoMeses($g[1]), 'ate' => dataBR($ate), 'situacao' => $ate >= $hojeC ? 'Na garantia' : 'Vencida'];
+        } elseif ($g[3] !== '') {
+            $garantiasC[] = ['item' => $g[0], 'detalhe' => $g[2], 'prazo' => 'Sem garantia', 'ate' => '-', 'situacao' => 'Sem garantia'];
+        }
+    }
+    $regrasC = $cfg['garantia_regras'] ?? [];
+    if ($gaC['meses'] <= 0 && $gaC['aviso'] !== '') $regrasC[] = $gaC['aviso'];
+    $fones = array_values(array_unique(array_filter([foneBR($pedido['cel'] ?? ''), foneBR($pedido['tel'] ?? '')])));
+    $entregue = (int)$pedido['status'] === 6;
+    return [
+        'numero'  => (string)$pedido['co'],
+        'emitido' => date('d/m/Y \à\s H:i'),
+        'otica'   => [
+            'nome'     => $cfg['nome_otica'],
+            'loja'     => trim((string)($pedido['nloja'] ?? '')),
+            'endereco' => enderecoLoja(array_merge($pedido, ['endcid' => ''])),
+            'cidade'   => trim(implode(' · ', array_filter([
+                trim(($pedido['endcid'] ?? '') . (!empty($pedido['enduf']) ? '/' . $pedido['enduf'] : '')),
+                !empty($pedido['endcep']) ? 'CEP ' . $pedido['endcep'] : '',
+            ]))),
+            'telefone' => foneBR($pedido['telefone'] ?? ''),
+            'whatsapp' => foneBR($pedido['whatsapp'] ?? ''),
+            'email'    => trim((string)($pedido['loja_email'] ?? '')),
+            'cnpj'     => trim((string)($cfg['cnpj'] ?? '')),
+        ],
+        'cliente' => ['nome' => trim((string)$pedido['cliente']), 'telefone' => implode(' / ', $fones)],
+        'datas'   => [
+            'compra'   => dataBR($pedido['dataco']),
+            'entrega'  => $entregue ? dataBR($pedido['dtstatus']) : '',
+            'previsao' => $entregue ? '' : dataBR($pedido['dtprev']),
+        ],
+        'lentes'  => [
+            'tipo'       => trim((string)($pedido['tipo_desc'] ?? '')),
+            'material'   => trim((string)($pedido['material_desc'] ?? '')),
+            'tratamento' => trim((string)($pedido['tratamento_desc'] ?? '')),
+            'obs'        => trim((string)($pedido['obsolhos'] ?? '')),
+        ],
+        'armacao'   => trim((string)($pedido['arm'] ?? '')),
+        'valor'     => 'R$ ' . number_format((float)($pedido['vlr'] ?? 0), 2, ',', '.'),
+        'garantias' => $garantiasC,
+        'regras'    => array_values($regrasC),
+    ];
 }
