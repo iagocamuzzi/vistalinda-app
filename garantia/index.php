@@ -79,6 +79,12 @@ if ($logado && $numero !== '') {
         } catch (Throwable $e) {
             error_log('[garantia] ' . $e->getMessage());
             $erro = 'Não foi possível consultar o banco agora. Tente novamente em instantes.';
+            // página interna (com senha): mostra o motivo técnico para ajudar a corrigir
+            $detalhe = $e->getMessage();
+            if (strpos($detalhe, 'ENDERECO-DO-BANCO') !== false || ($cfg['banco']['servidor'] ?? '') === 'ENDERECO-DO-BANCO.mysql.dbaas.com.br') {
+                $detalhe = 'Os dados do banco ainda não foram preenchidos no config.php desta pasta.';
+            }
+            $erro .= "\n\nDetalhe técnico: " . $detalhe;
         }
     }
 }
@@ -155,7 +161,7 @@ $verJs = (int)@filemtime(__DIR__ . '/js/certificado.js');
         <input id="pedido" name="pedido" inputmode="numeric" pattern="[0-9]*" maxlength="10" value="<?= h($numero) ?>" autofocus autocomplete="off" required>
         <button type="submit">Consultar</button>
       </form>
-      <?php if ($erro): ?><div class="erro"><?= h($erro) ?></div><?php endif; ?>
+      <?php if ($erro): ?><div class="erro"><?= nl2br(h($erro)) ?></div><?php endif; ?>
     </div>
 
   <?php if ($cert): ?>
