@@ -12,9 +12,9 @@ header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: DENY');
 
-$gcfg = require __DIR__ . '/config.php';
-$cfg  = require $gcfg['pasta_app'] . '/config.php';
-require $gcfg['pasta_app'] . '/nucleo.php';
+$cfg  = require __DIR__ . '/config.php';   // tudo desta pasta: não depende do /app
+$gcfg = $cfg;
+require __DIR__ . '/nucleo.php';
 
 // ---------------------------------------------------------------- sessão (login)
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
@@ -82,7 +82,7 @@ if ($logado && $numero !== '') {
         }
     }
 }
-$verJs = (int)@filemtime($gcfg['pasta_app'] . '/js/certificado.js');
+$verJs = (int)@filemtime(__DIR__ . '/js/certificado.js');
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -91,7 +91,7 @@ $verJs = (int)@filemtime($gcfg['pasta_app'] . '/js/certificado.js');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Certificados de Garantia · <?= h($cfg['nome_otica']) ?></title>
-<link rel="icon" href="../app/icones/icone-192.png">
+<link rel="icon" href="icones/icone-192.png">
 <style>
   :root { --cor: #ad1818; --cor-clara: #fdeeee; --fundo: #f4f6fb; --texto: #1e293b; --suave: #64748b; --linha: #e2e8f0; --ok: #15803d; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -131,7 +131,7 @@ $verJs = (int)@filemtime($gcfg['pasta_app'] . '/js/certificado.js');
 </head>
 <body>
   <header>
-    <img src="../app/icones/logo-certificado.png" alt="">
+    <img src="icones/logo-certificado.png" alt="">
     <b>Certificados de Garantia</b>
     <?php if ($logado): ?><a href="?sair=1">Sair</a><?php endif; ?>
   </header>
@@ -186,15 +186,15 @@ $verJs = (int)@filemtime($gcfg['pasta_app'] . '/js/certificado.js');
       </div>
     </div>
     <script type="application/json" id="dados-certificado"><?= json_encode($cert, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-    <script src="../app/js/pdf-lib.min.js"></script>
-    <script src="../app/js/certificado.js?v=<?= $verJs ?>"></script>
+    <script src="js/pdf-lib.min.js"></script>
+    <script src="js/certificado.js?v=<?= $verJs ?>"></script>
     <script>
     (function () {
       var d = JSON.parse(document.getElementById('dados-certificado').textContent);
       var nome = 'certificado-garantia-' + d.numero + '.pdf';
       var imprimir = document.getElementById('imprimir'), baixar = document.getElementById('baixar');
       var previa = document.getElementById('previa'), msg = document.getElementById('msg');
-      window.montarCertificado(d, '../app/icones/logo-certificado.png').then(function (bytes) {
+      window.montarCertificado(d, 'icones/logo-certificado.png').then(function (bytes) {
         var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
         previa.src = url; previa.hidden = false;
         document.getElementById('carregando').hidden = true;
